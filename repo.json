@@ -1,18 +1,16 @@
 {
- "name": "Mr-P0tat00's Repo",
- "description": "Custom tweaks for iPhone 16",
+ "name": "T - DuoBar SE 3",
  "packages": [
   {
    "id": "com.34306.duobar",
-   "name": "DuoBar",
-   "version": "2.0-beta.1",
+   "name": "T - DuoBar",
+   "version": "1.9.1",
    "author": "34306",
-   "description": "iPhone Duo 3-in-1 circular battery, Wi-Fi, cellular, and airplane mode indicator.",
+   "description": "Horizontal Offset +200. DuoBar by Huy Nguyễn (34306). Port 1.9 by Mr. Potato (Mr-P0tat00). Unofficial SE 3 adjustment.",
    "section": "Status Bar",
    "only": "bar",
-   "file": "packages/com.34306.duobar-2.0-beta.1.json",
-   "sha256": "36db4607b74024794f3f0c89e3802c28971020fb76d8683914da83ad934e1e10"
+   "file": "packages/com.34306.duobar-1.9.1.json",
+   "sha256": "37c70802aad67994e6b17c19dfc2120abeb01ad21d68e2e6601c2004275aada5"
   }
- ],
- "icon": "icon.png"
+ ]
 }
