@@ -4,13 +4,13 @@
     {
       "id": "com.34306.duobar",
       "name": "T - DuoBar Tròn",
-      "version": "2.2.1",
+      "version": "2.3.0",
       "author": "anhtrangdz · DuoBar by Huy Nguyễn (34306) · jinsb port by Mr. Potato (Mr-P0tat00)",
-      "description": "Giữ vòng pin, Wi-Fi, tên nhà mạng và vị trí sóng SIM qua Trung tâm điều khiển và khi mở khóa. Tự gắn lại nếu iOS tạo thanh mới.",
+      "description": "Đồng hồ 24 giờ dưới vòng pin và Wi-Fi, tự căn theo kích thước. Cập nhật lại cụm khi iOS đổi khung thanh trạng thái.",
       "section": "Status Bar",
       "only": "bar",
-      "file": "packages/com.34306.duobar-2.2.1.json",
-      "sha256": "911902d223af3955c517909be4db6baef566037b9d58509bd32e3ec392c46d79"
+      "file": "packages/com.34306.duobar-2.3.0.json",
+      "sha256": "f72bda023a31f5dab303571e77c7929d58c9e6b06ef9d0ba1ea069954b748a32"
     }
   ]
 }

@@ -1,4 +1,4 @@
-// T - DuoBar Tròn 2.2.1 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.3.0 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
@@ -29,6 +29,7 @@ function settings() {
   const text = key => String(pref(key) || "").replace(/[\r\n\t]+/g, " ").trim();
   return { scale: number("scale", 100, 80, 140) / 100, margin: number("inset", 6, 2, 60),
     y: number("offsetY", 0, -20, 20), digits: pref("showPercent") !== false,
+    clock: !!pref("showClock"),
     name: text("carrierText"), match: text("carrierMatch"), carrier:side("carrierSide"),
     signal:side("signalSide"), font:number("carrierSize",12,8,16),
     netMargin:number("networkInset",6,2,40), gap:number("networkGap",4,2,12),
@@ -73,10 +74,11 @@ function sample(bar) {
 
 // All measurements are in status-bar points. Reserve room for unrelated
 // indicators first. Keep the right edge fixed when the Wi-Fi symbol vanishes.
-function layout(bounds, centerY, blocks, opt) {
+function layout(bounds, centerY, blocks, opt, line = 0, minWidth = 0) {
   const [left, top, width, height] = bounds;
   if (!bounds.every(Number.isFinite) || !Number.isFinite(centerY) || height < 16 || width < 40) return null;
-  const maxDiameter = Math.floor((height - 1) * 2) / 2;
+  const maxDiameter = Math.floor((height - line - 1) * 2) / 2;
+  if (maxDiameter < 15) return null;
   const wanted = bound(snap(Math.min(26,maxDiameter) * opt.scale), 15, maxDiameter);
   const right = left + width - 2, preferred = left + width - opt.margin;
   const limit = left + (width > 160 ? width * 0.72 : 1);
@@ -94,11 +96,42 @@ function layout(bounds, centerY, blocks, opt) {
     const lo = Math.ceil(gaps[i][0] * 2) / 2, hi = Math.floor(gaps[i][1] * 2) / 2;
     const d = Math.min(wanted, hi - lo);
     if (d < Math.min(wanted, 17)) continue;
-    const x = bound(snap(preferred - d), lo, hi - d);
-    const y = bound(snap(centerY - d/2 - opt.y), top + 0.5, top + height - d - 0.5);
-    return [x, y, d, d];
+    const w = Math.max(minWidth,d);
+    if (w > hi-lo) continue;
+    const x = bound(snap(preferred - w), lo, hi - w);
+    const y = bound(snap(centerY - (d+line)/2 - opt.y), top + 0.5, top + height - d - line - 0.5);
+    return [x, y, w, d+line];
   }
   return null;
+}
+
+// A classic bar can be just 20 pt high. Allow one extra line beneath it
+// only when the existing ancestors permit it. Never disable system clipping.
+function roomBelow(host, bounds, line) {
+  const [x,y,w,h] = bounds;
+  if (h >= 16 + line) return bounds;
+  let bottom = h + line;
+  for (let v=host, depth=0; v; v=read(v,"superview")) {
+    if (++depth > 12) return bounds;
+    if (!read(v,"clipsToBounds")) continue;
+    const rect = v.convertRect_toView_(v.bounds(),host);
+    bottom = Math.min(bottom,rect[1]+rect[3]-y);
+    if (bottom < 16 + line) return bounds;
+  }
+  return [x,y,w,bottom];
+}
+function arrange(info, center, blocks) {
+  const {bounds} = info;
+  if (prefs.clock && info.clockBounds) {
+    const {font,line,space} = info.clockBounds;
+    const area = layout(space,center,blocks,prefs,line,Math.ceil(font*2.9));
+    if (area) {
+      const [x,y,w,h] = area, d = h-line, dx = snap((w-d)/2);
+      return {area, face:[x+dx,y,d,d], clock:{frame:[-dx,d,w,line],font}};
+    }
+  }
+  const face = layout(bounds,center,blocks,prefs);
+  return {area:face,face};
 }
 
 function palette(tint, data, mode) {
@@ -149,7 +182,55 @@ function setArc(layers, shape, d) {
   }
 }
 
-function paint(ui, frame, data, tint) {
+// Keep the label with its dial, even if the system recycled the foreground
+// while asleep. Repair in the first render on wake as well as on idle ticks.
+function syncClock(ui, now) {
+  if (!ui.clockVisible) return;
+  const label = ui.clock;
+  if (!equal(label.superview(),ui.root)) ui.root.addSubview_(label);
+  if (label.isHidden()) label.setHidden_(false);
+  if (label.alpha()<0.99) label.setAlpha_(1);
+  if (!sameFrame(read(label,"frame"),ui.clockFrame)) label.setFrame_(ui.clockFrame);
+  const minute = Math.floor(now/60000);
+  if (ui.minuteKey === minute) return;
+  const date = new Date(now);
+  const text = ("0"+date.getHours()).slice(-2) + ":" + ("0"+date.getMinutes()).slice(-2);
+  if (ui.minute !== text) {
+    ui.clock.setText_(text);
+    ui.minute = text;
+  }
+  ui.minuteKey = minute;
+}
+function paintClock(ui, spec) {
+  if (!spec) {
+    if (ui.clockVisible) ui.clock.setHidden_(true);
+    ui.clockVisible = false;
+    return;
+  }
+  if (!ui.clock) {
+    const label = part(ui.root,cls("UILabel"));
+    label.setTextAlignment_(1);
+    label.setAdjustsFontSizeToFitWidth_(true);
+    label.setMinimumScaleFactor_(0.85);
+    ui.clock = label;
+  }
+  const label = ui.clock;
+  ui.clockFrame = spec.frame;
+  if (ui.clockFont !== spec.font) {
+    const fonts = cls("UIFont");
+    let font;
+    try { font = fonts.monospacedDigitSystemFontOfSize_weight_(spec.font,0.32); } catch (_) {}
+    label.setFont_(font || fonts.systemFontOfSize_weight_(spec.font,0.32));
+    ui.clockFont = spec.font;
+  }
+  if (!equal(ui.clockInk,ui.colors.ink)) {
+    label.setTextColor_(ui.colors.ink);
+    ui.clockInk = ui.colors.ink;
+  }
+  ui.clockVisible = true;
+  syncClock(ui,Date.now());
+}
+function paint(ui, frame, data, tint, clock) {
   const d = frame[2], online = data.wifi >= 0;
   const size = [d, prefs.digits, online, prefs.digits && data.pct === 100].join("/");
   const location = frame.join(",");
@@ -193,6 +274,13 @@ function paint(ui, frame, data, tint) {
   ui.wifi = data.wifi;
   ui.colorKey = colorKey;
   ui.tint = tint;
+  try { paintClock(ui,clock); }
+  catch (_) {
+    // A failed optional label must not interrupt the main battery render.
+    if (ui.clock) { try { ui.clock.removeFromSuperview(); } catch (_) {} }
+    ui.clock = ui.clockFrame = ui.clockInk = ui.clockFont = ui.minute = ui.minuteKey = null;
+    ui.clockVisible = false;
+  }
 }
 
 const status = /^_?(?:STUI|UI)StatusBar/;
@@ -325,9 +413,16 @@ function render(rec, edit) {
   const info = rec.info;
   const center = info.anchor ? info.anchor[1] + info.anchor[3]/2 : info.bounds[1] + info.bounds[3]/2;
   const targets = info.hits.slice();
-  let box;
+  if (prefs.clock && (scan || !info.clockBounds || info.clockBounds.scale !== prefs.scale)) {
+    const h = info.bounds[3];
+    const cap = h < 26 ? 8 : bound(Math.floor(h*0.46)/2,8,10.5);
+    const font = bound(snap(9*prefs.scale),8,cap), line = Math.ceil(font*1.2);
+    info.clockBounds = null;
+    try { info.clockBounds = {font,line,scale:prefs.scale,space:roomBelow(rec.host,info.bounds,line)}; }
+    catch (_) { /* keep the dial when an ancestor is transitioning */ }
+  }
   if (scan && (info.net || prefs.signal !== "Gốc" || rec.label || rec.moved.length)) {
-    box = layout(info.bounds, center, info.blocks, prefs);
+    const box = arrange(info,center,info.blocks).area;
     const occupied = info.blocks.slice();
     if (box) occupied.push(box);
     try { placeNetwork(rec,info,center,occupied,targets); }
@@ -342,7 +437,8 @@ function render(rec, edit) {
   }
   if (scan) info.targets = targets;
   const blocks = info.occupied || info.blocks;
-  box = layout(info.bounds,center,blocks,prefs);
+  const plan = arrange(info,center,blocks);
+  let box = plan.face;
   if (!box && info.bounds[2] >= 160) {
     // A VPN or privacy glyph may occupy the right edge. Try the opposite
     // edge before suspending the dial, always preserving the center.
@@ -369,7 +465,8 @@ function render(rec, edit) {
     if (Array.isArray(frame) && frame.some((n,i) => Math.abs(n - box[i]) > 0.24))
       ui.location = null;
   }
-  paint(ui, box, data, info.tint);
+  paint(ui, box, data, info.tint, plan.clock);
+  rec.clockRequested = prefs.clock;
   if (!attached) rec.host.addSubview_(ui.root);
   else if (scan && !info.front && rec.host.respondsToSelector_("bringSubviewToFront:"))
     rec.host.bringSubviewToFront_(ui.root);
@@ -626,7 +723,7 @@ onPrefs(() => {
       rec.moved = [];
     }
   }
-  if ((prefs.debug && !old.debug) || ["name","match","carrier","signal"]
+  if ((prefs.debug && !old.debug) || ["name","match","carrier","signal","clock"]
       .some(key=>old[key] !== prefs[key])) {
     for (const rec of bars) rec.reported = null;
     refresh();
@@ -653,6 +750,8 @@ let lastTick = Date.now(), checks = 0;
 function needsRepair(rec) {
   if (rec.absent != null || !rec.ui || !rec.ready) return true;
   if (!equal(foreground(rec.bar),rec.host)) return true;
+  if (rec.clockRequested !== prefs.clock || !rec.info || !sameFrame(rec.host.bounds(),rec.info.bounds)) return true;
+  if (rec.info.hits.some(v=>!read(v,"superview"))) return true;
   const root = rec.ui.root;
   if (!equal(root.superview(),rec.host) || root.isHidden() || root.alpha() < 0.99) return true;
   const frame = read(root,"frame");
@@ -689,6 +788,7 @@ every(1, () => {
       if (rec.bar.isHidden() || read(read(rec.bar,"window"),"isHidden")) continue;
       if (rec.absent != null && !read(rec.bar,"window")) continue;
       if (needsRepair(rec)) syncNow(rec.bar);
+      else if (prefs.clock) syncClock(rec.ui,now);
     } catch (_) { /* the next discovery reconciles retired bars */ }
   }
 });

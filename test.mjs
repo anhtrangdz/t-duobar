@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.2.1');
+  assert.equal(entry.version, '2.3.0');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -997,4 +997,127 @@ test('a pending layout during a hidden window cannot adopt its temporary empty f
   f.host=original;
   f.win.hidden=false;
   intact(f);
+});
+
+const clockScene = (height=44) => scene({height,prefs:{showClock:true},
+  data:{now:new Date(2026,6,1,23,59,57).getTime()}});
+test('clock is optional and updates text once at midnight without reconstructing the ring',()=>{
+  const f=clockScene(), root=f.badge(), label=root.items[2];
+  assert.equal(label.label,'23:59');
+  assert.equal(label.interactive,false);
+  assert.equal(label.font.tabular,true);
+  assert.equal(f.time.hidden,false);
+  const paths=f.paths, reads=f.host.reads;
+  f.tick(3);
+  assert.equal(label.label,'00:00');
+  assert.equal(f.host.reads,reads);
+  f.tick(59);
+  assert.equal(label.textWrites,2);
+  assert.equal(f.paths,paths);
+  f.tick(1);
+  assert.equal(label.label,'00:01');
+  f.prefs.showClock=false; f.change();
+  assert.equal(label.hidden,true);
+  f.tick(60);
+  assert.equal(label.textWrites,3);
+  f.prefs.showClock=true; f.change();
+  assert.equal(label.label,'00:02');
+  assert.equal(label.hidden,false);
+  assert.equal(root.items.length,3);
+  assert.equal(f.badge(),root);
+  assert.deepEqual(f.log,[]);
+});
+test('the clock stays centered below the dial and clear of SIM, privacy and carrier labels',()=>{
+  const f=withCarrier({showClock:true,carrierText:'Tráng',carrierSide:'Phải',signalSide:'Phải'});
+  const privacy=f.host.addSubview_(new Node('STUIStatusBarPrivacyIndicatorView',[359,3,10,10]));
+  for (const h of [20,26,32,38,44,54]) for(const scale of [80,100,115,140])
+    for(const offsetY of [-20,-2,0,20]) for(const wifi of [-1,2]) {
+      f.host.rect=[0,0,375,h]; f.wifi=wifi;
+      Object.assign(f.prefs,{scale,offsetY});
+      f.change();
+      const root=f.badge(), label=root.items[2], [x,y,d]=root.rect;
+      const rect=label.convertRect_toView_(label.bounds(),f.host);
+      assert.equal(label.hidden,false);
+      assert.equal(rect[1],y+d);
+      assert.ok(Math.abs(rect[0]+rect[2]/2-x-d/2)<=0.25);
+      assert.ok(rect[0]>=270 && rect[0]+rect[2]<=373);
+      assert.ok(rect[1]+rect[3]<=h+(h===20?10:0));
+      assert.ok(rect[2]>=2.8*label.font.size);
+      for(const other of [privacy,f.signal,nameLabel(f)].filter(Boolean)) {
+        assert.ok(disjoint(rect,other.rect));
+        assert.ok(disjoint(root.rect,other.rect));
+      }
+    }
+  assert.deepEqual(f.log,[]);
+});
+test('a short clipped status bar keeps a legible dial and restores the clock once space returns',()=>{
+  const f=clockScene(20), root=f.badge(), clock=root.items[2];
+  assert.equal(clock.hidden,false);
+  f.bar.clip=true; f.layout(); f.flush();
+  assert.equal(clock.hidden,true);
+  assert.equal(root.rect[2],19);
+  assert.equal(f.bar.clip,true);
+  f.bar.clip=false; f.host.clip=true;
+  f.layout(); f.flush();
+  assert.equal(clock.hidden,true);
+  f.host.rect=[0,0,375,44];
+  f.tick(1);
+  assert.equal(clock.hidden,false);
+  assert.equal(root.rect[2],26);
+  assert.equal(f.host.clip,true);
+});
+test('a narrow gap keeps the dial when it cannot fit a line of text',()=>{
+  const f=clockScene();
+  f.signal.rect=[270,4,85,12]; f.layout();
+  assert.equal(f.badge().hidden,false);
+  assert.equal(f.badge().items[2].hidden,true);
+  assert.equal(f.battery.hidden,true);
+  f.signal.rect=[289,4,17,12]; f.layout();
+  assert.equal(f.badge().items[2].hidden,false);
+});
+test('a replacement stock glyph with no callback is covered on the next idle check',()=>{
+  const f=clockScene(), root=f.badge(), scans=f.count;
+  f.battery.removeFromSuperview();
+  const next=f.host.addSubview_(new Node(f.battery.name,[340,4,24,12]));
+  f.tick(1);
+  assert.equal(next.hidden,true);
+  assert.equal(f.badge(),root);
+  assert.equal(f.count,scans);
+});
+test('clock survives control center, standby, a time change and detached views',()=>{
+  const f=clockScene(), root=f.badge(), clock=root.items[2];
+  f.panel=true; f.tick(1); f.flush();
+  f.lit=false; f.tick(3601);
+  assert.equal(clock.textWrites,1);
+  clock.removeFromSuperview();
+  f.panel=false; f.lit=true; f.tick(1);
+  assert.equal(clock.parent,root);
+  assert.equal(clock.label,'01:00');
+  f.flush();
+  clock.removeFromSuperview(); clock.hidden=true; clock.opacity=0;
+  clock.rect=[0,0,0,0];
+  f.tick(1);
+  assert.equal(clock.parent,root);
+  assert.equal(clock.hidden,false);
+  assert.equal(clock.opacity,1);
+  assert.ok(clock.rect[2]>0);
+  f.now-=7200000; f.tick(1);
+  assert.equal(clock.label,'23:00');
+  f.prefs.colorMode='Black'; f.change();
+  assert.equal(clock.ink,root.items[1].ink);
+  assert.equal(clock.ink.rgba[0],0);
+  f.toggle(false); f.flush();
+  assert.equal(f.badge(),undefined);
+  assert.equal(f.time.hidden,false);
+});
+test('a clock setting changed while the bar was hidden applies when it becomes visible again',()=>{
+  const f=clockScene(), clock=f.badge().items[2];
+  f.bar.hidden=true;
+  f.prefs.showClock=false; f.change();
+  f.bar.hidden=false; f.tick(1);
+  assert.equal(clock.hidden,true);
+  f.bar.hidden=true;
+  f.prefs.showClock=true; f.change();
+  f.bar.hidden=false; f.tick(1);
+  assert.equal(clock.hidden,false);
 });

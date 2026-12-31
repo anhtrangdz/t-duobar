@@ -67,7 +67,7 @@ export class Node extends ObjectRef {
   setStrokeColor_(color) { this.stroke = color; }
   setStrokeEnd_(value) { this.end = value; this.endWrites = (this.endWrites || 0) + 1; }
   setFont_(font) { this.font = font; }
-  setText_(str) { this.label = str; }
+  setText_(str) { this.label = str; this.textWrites = (this.textWrites || 0) + 1; }
   text() { return this.label; }
   setTextColor_(ink) { this.ink = ink; }
   textColor() { return this.ink; }
@@ -92,7 +92,8 @@ export function scene(conf = {}) {
     SBBacklightController: Object.assign(new ObjectRef(), {sharedInstance:()=>backlight}),
     SBControlCenterController: Object.assign(new ObjectRef(), {sharedInstance:()=>control}),
     UIView: alloc('UIView'), UILabel: alloc('UILabel'),
-    UIFont: {systemFontOfSize_weight_: (size, weight) => ({size, weight})},
+    UIFont: {systemFontOfSize_weight_: (size, weight) => ({size, weight}),
+      monospacedDigitSystemFontOfSize_weight_: (size,weight) => ({size,weight,tabular:true})},
     UIColor: { clearColor: () => new Ink(0,0,0,0), whiteColor: () => white, blackColor: () => black,
       colorWithRed_green_blue_alpha_: (...args) => new Ink(...args) },
     NSProcessInfo: Object.assign(new ObjectRef(), {processInfo: () => process}),
@@ -132,7 +133,7 @@ export function scene(conf = {}) {
     f.hooks.get(view.name+':'+selector)(view, original, arg);
   conf.prepare?.(f);
   f.context = {
-    Date: {now: () => f.now},
+    Date: class extends Date { static now() { return f.now; } },
     cls: name => api[name], pref: key => f.prefs[key], log: line => f.log.push(line),
     views: name => { f.count++; return f.bars.filter(b => b.name === name); },
     hook: (type, selector, callback) => {
