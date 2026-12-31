@@ -1,4 +1,4 @@
-// T - DuoBar Tròn 2.3.2 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.3.3 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
@@ -67,6 +67,7 @@ function sample(bar) {
   const signal = connected ? read(wifi, "displayValue") : null;
   const power = read(cls("NSProcessInfo"), "processInfo");
   const result = { pct: Math.round(value), plugged: state === 1 || state === 2,
+    wifiConnected:!!connected, wifiType:connected?read(wifi,"type"):null,
     saving: !!read(power, "isLowPowerModeEnabled"),
     wifi: Number.isFinite(signal) && signal >= 0 ? bound(Math.round(signal), 0, 2) : -1 };
   latest = { at: now, data: result };
@@ -299,8 +300,10 @@ function identify(name, v) {
   }
   return "";
 }
-function inspect(rec, cellular) {
+function inspect(rec, data) {
   const { host, owned } = rec;
+  const cellular=data.wifi<0;
+  let hotspot=null,icon;
   const bounds = host.bounds(), hits = [], blocks = [];
   const signals = [], carriers = [], badges = [], net = carrierInfo(rec.bar);
   let emergency = false;
@@ -326,6 +329,16 @@ function inspect(rec, cellular) {
         v.setHidden_(false);
       }
       if (v.isHidden() ? !contains(owned, v) : v.alpha() <= 0.02) continue;
+      if (data.wifiConnected && !hotspot && /ImageView$|Hotspot(?:Client|Connection)View$/.test(name)) {
+        if(icon===undefined)icon=wifiIcon(rec.bar);
+        if(clientLink(v,name,icon)){
+          const mask=read(v.layer(),"mask");
+          if(!mask || equal(mask,rec.cover?.mask)){
+            hotspot={v};
+            continue;
+          }
+        }
+      }
       const kind = identify(name, v);
       if (!color && (kind || networkIcon.test(name))) {
         const ink = read(v, "activeColor");
@@ -378,10 +391,10 @@ function inspect(rec, cellular) {
     }
   }
   visit(host, 0);
-  const mobile = !emergency && !net?.blocked && badges.length===1 ? badges[0] : null;
+  const mobile = !hotspot && !emergency && !net?.blocked && badges.length===1 ? badges[0] : null;
   if (mobile) blocks.splice(blocks.indexOf(mobile.rect),1);
   blocks.sort((a,b) => a[0]-b[0]);
-  return { bounds, hits, blocks, front, signals, carriers, net, mobile, anchor:anchor || alternate, tint:color || labelColor || white };
+  return { bounds, hits, blocks, front, signals, carriers, net, mobile, hotspot, anchor:anchor || alternate, tint:color || labelColor || white };
 }
 
 // Called exclusively by the user's off switch. A visibility or discovery
@@ -424,7 +437,7 @@ function render(rec, edit) {
   const data = edit && rec.data ? rec.data : sample(rec.bar);
   const scan = !edit || !rec.info;
   if (scan) {
-    rec.info = inspect(rec,data.wifi<0);
+    rec.info = inspect(rec,data);
     rec.info.signalFrames = prefs.signal==="Gốc" ? rec.info.signals.map(s=>read(s.v,"frame")) : null;
     rec.registered = rec.registered.filter(v => contains(rec.owned,v) || contains(rec.info.hits, v) ||
       rec.info.carriers.some(c=>equal(v,c.v)) || rec.info.signals.some(s=>equal(v,s.v)));
@@ -488,21 +501,24 @@ function render(rec, edit) {
   }
   // Wi-Fi can disappear one layout before the new cellular badge arrives.
   // Keep the top slot for a short handoff without inventing any signal.
-  const now = Date.now(), connected = data.wifi>=0 || !!info.mobile;
+  const now = Date.now(), connected = data.wifi>=0 || !!info.mobile || !!info.hotspot;
   if (connected) rec.lostNetwork = null;
   else if (rec.connected) rec.lostNetwork = now;
   rec.connected = connected;
   const hold = rec.lostNetwork!=null && now>=rec.lostNetwork && now-rec.lostNetwork<1500;
   rec.waitingNetwork = hold;
-  paint(ui, box, data, info.tint, plan.clock, info.mobile, hold);
+  // Keep the normal Wi-Fi glyph even if a hotspot supplies no signal
+  // measurement. The dot stays visible and both strength arcs remain dim.
+  const inkData=info.hotspot && data.wifi<0 ? {...data,wifi:0} : data;
+  paint(ui, box, inkData, info.tint, plan.clock, info.mobile, hold);
   try {
     paintMobile(ui,info.mobile,box[2]);
-    coverBadge(rec,info.mobile);
+    coverBadge(rec,info.hotspot || info.mobile);
   } catch (_) {
     try { releaseBadge(rec); } catch (_) {}
     if (ui.mobile) ui.mobile.removeFromSuperview();
     ui.mobile = null;
-    if (prefs.debug) log("[DuoBar Tròn] cellular glyph unavailable");
+    if (prefs.debug) log("[DuoBar Tròn] network glyph unavailable");
   }
   rec.clockRequested = prefs.clock;
   if (!attached) rec.host.addSubview_(ui.root);
@@ -512,7 +528,7 @@ function render(rec, edit) {
   if (ui.root.isHidden()) ui.root.setHidden_(false);
   if (ui.root.alpha() < 0.99) ui.root.setAlpha_(1);
   rec.reason = !info.hits.length ? "waiting-icons" : data.pct === null ? "waiting-data" :
-    info.anchor ? "visible" : "visible-centered";
+    info.hotspot ? "visible-hotspot" : info.anchor ? "visible" : "visible-centered";
   return !!info.hits.length && data.pct !== null;
 }
 function update(rec, edit = false) {
@@ -865,6 +881,12 @@ function needsRepair(rec) {
   if (rec.info.signalFrames && rec.info.signals.some((s,i)=>
       !sameFrame(read(s.v,"frame"),rec.info.signalFrames[i]))) return true;
   if (rec.waitingNetwork) return true;
+  if (rec.info.hotspot) {
+    const v=rec.info.hotspot.v;
+    if(!rec.cover || v.isHidden() || v.alpha()<=.02 || !v.superview() ||
+       !equal(read(rec.cover.layer,"mask"),rec.cover.mask) ||
+       !clientLink(v,className(v),wifiIcon(rec.bar)))return true;
+  }
   if (rec.info.mobile) {
     const m = rec.info.mobile;
     if (!rec.cover || m.v.isHidden() || m.v.alpha()<=0.02 || !read(m.v,"superview") ||
@@ -922,7 +944,8 @@ every(1, () => {
       rec.wasVisible=!!win;
       if (!repair && sampleDue) {
         const data=sample(rec.bar);
-        repair=Object.keys(data).some(key=>data[key]!==rec.data[key]);
+        repair=Object.keys(data).some(key=>data[key]!==rec.data[key]) ||
+          (data.wifiConnected && !rec.info.hotspot && lateWifiIcon(rec));
       }
       if (repair) syncNow(rec.bar);
       else if (prefs.clock) syncClock(rec.ui,now);

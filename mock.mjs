@@ -90,6 +90,9 @@ export function scene(conf = {}) {
   const control = Object.assign(new ObjectRef(), {isVisible:()=>!!f.panel});
   const alloc = name => ({ alloc: () => ({ initWithFrame_: frame => new Node(name, Array.from(frame)) }) });
   const api = {
+    STUIStatusBarWifiItem:Object.assign(new ObjectRef(),{
+      identifier:()=>'wifi-id',iconDisplayIdentifier:()=>'wifi-icon-id'
+    }),
     STUIStatusBar: {}, STUIStatusBarBatteryView: {}, STUIStatusBarWifiSignalView: {},
     STUIStatusBarStringView:{}, _UIStatusBarStringView:{}, STUIStatusBarCellularTypeView:{},
     _UIStatusBarCellularTypeView:{}, STUIStatusBarDataNetworkTypeView:{},

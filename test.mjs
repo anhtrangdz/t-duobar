@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.3.2');
+  assert.equal(entry.version, '2.3.3');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -44,6 +44,90 @@ test('one dial and one Wi-Fi dot, with no SIM clones or visibility changes', () 
   assert.equal(f.saved.length,3);
   stockSIM(f);
   assert.deepEqual(f.log, []);
+});
+function hotspotScene(variant='item'){
+  const f=scene({prefs:{showClock:true},prepare:g=>{
+    g.bar.windowRef=new Node('UIWindow');
+    g.chain=g.host.addSubview_(new Node('STUIStatusBarImageView',[48,4,18,12]));
+    g.chain.imageValue='personalhotspot';
+    g.currentIcon=g.chain;
+    const entry=g.bar.currentData().wifiEntry();
+    g.wifiType=2;
+    entry.type=()=>g.wifiType;
+    entry.isConnected=()=>g.wifi>=0;
+    const wifiItem=new Node('STUIStatusBarWifiItem');
+    wifiItem.networkIconView=()=>g.currentIcon;
+    const icon=new Node('STUIStatusBarDisplayItem');
+    icon.view=()=>g.currentIcon;
+    if(variant==='item')g.bar.itemWithIdentifier_=id=>id==='wifi-id'?wifiItem:null;
+    if(variant==='display')g.bar.displayItemWithIdentifier_=id=>id==='wifi-icon-id'?icon:null;
+    if(variant==='label')g.chain.accessibilityLabel=()=>g.clientLabel||'Kết nối Điểm truy cập cá nhân';
+  }});
+  return f;
+}
+for(const variant of ['item','display','label'])test('only mask receiving hotspot chain via '+variant+' and retain the Wi-Fi dial',()=>{
+  const f=hotspotScene(variant);
+  const {dot,label,radio,root}=parts(f);
+  assert.ok(f.chain.mask());assert.equal(f.chain.hiddenWrites,undefined);
+  assert.ok(!dot.hidden && radio.every(arc=>!arc.hidden));
+  assert.equal(label.label,'85');assert.equal(root.items.length,3);
+  assert.equal(f.radio.hidden,true);stockSIM(f);
+  const old=f.chain.mask();f.layout();f.flush();
+  assert.equal(f.chain.mask(),old);
+  f.toggle(false);assert.equal(f.chain.mask(),null);assert.equal(f.radio.hidden,false);
+});
+test('hotspot to cellular to Wi-Fi swaps masks and never paints a chain inside the dial',()=>{
+  const f=hotspotScene(),root=f.badge(),cell=f.host.addSubview_(new Node('STUIStatusBarStringView',[44,4,18,12]));
+  cell.label='5G';cell.hidden=true;
+  const saved=f.saved.length;
+  for(let j=0;j<20;j++){
+    f.wifi=-1;cell.hidden=false;f.layout();f.flush();
+    assert.equal(f.chain.mask(),null);assert.ok(cell.mask());assert.equal(root.items[3].label,'5G');
+    f.chain.hidden=true;f.wifi=1;cell.hidden=true;f.layout();f.flush();
+    assert.ok(root.items[3].hidden);assert.equal(cell.mask(),null);assert.equal(parts(f).dot.hidden,false);
+    f.chain.hidden=false;f.layout();f.flush();assert.ok(f.chain.mask());
+    assert.equal(f.badge(),root);assert.equal(root.items.length,4);
+  }
+  assert.equal(f.saved.length,saved+1);
+});
+test('hotspot image reused, detached or remasked by iOS is released without disturbing other indicators',()=>{
+  const f=hotspotScene();
+  for(const name of ['STUIStatusBarHotspotView','STUIStatusBarTetheringView','STUIStatusBarVPNView','STUIStatusBarImageView']){
+    const other=f.host.addSubview_(new Node(name,[70,3,14,12]));
+    other.accessibilityLabel=()=>'Personal Hotspot';
+    f.layout();f.flush();assert.equal(other.mask(),null);assert.equal(other.hiddenWrites,undefined);
+  }
+  f.currentIcon=null;f.tick(1);assert.equal(f.chain.mask(),null);
+  const v=f.currentIcon=f.host.addSubview_(new Node(f.chain.name,[46,4,16,12]));
+  f.fire(f.host,'didAddSubview:',v);assert.ok(v.mask());
+  v.setMask_(null);f.tick(1);assert.ok(v.mask());
+  const sys=new Node('CALayer');v.setMask_(sys);f.tick(1);
+  assert.equal(v.mask(),sys);f.toggle(false);assert.equal(v.mask(),sys);
+});
+test('late Wi-Fi icon replaces stock arcs even without a layout, no global scan or duplicated dial',()=>{
+  const f=hotspotScene(),dial=f.badge(),count=f.count;
+  f.radio.removeFromSuperview();f.chain.hidden=true;f.layout();f.flush();
+  assert.equal(f.chain.mask(),null);
+  f.chain.hidden=false;f.tick(5);
+  assert.ok(f.chain.mask());assert.equal(f.badge(),dial);assert.equal(f.count,count);
+  assert.equal(parts(f).dot.hidden,false);
+  f.chain.removeFromSuperview();f.tick(1);
+  assert.equal(f.chain.mask(),null);
+});
+test('recycling the receiving label for the provider releases only our own mask',()=>{
+  const f=hotspotScene('label');
+  assert.ok(f.chain.mask());f.clientLabel='Điểm truy cập cá nhân';f.tick(1);
+  assert.equal(f.chain.mask(),null);assert.equal(f.chain.hiddenWrites,undefined);
+  assert.equal(parts(f).dot.hidden,false);stockSIM(f);
+});
+test('a missing strength still shows the Wi-Fi slot while receiving, with no invented bars',()=>{
+  const f=hotspotScene();
+  f.bar.currentData().wifiEntry().displayValue=()=>null;
+  f.layout();f.flush();assert.ok(f.chain.mask());
+  const {dot,radio}=parts(f);
+  assert.equal(dot.hidden,false);
+  for(const arc of radio){assert.equal(arc.hidden,false);assert.equal(arc.stroke.rgba[3],.28)}
+  f.wifi=-1;f.layout();f.flush();assert.equal(f.chain.mask(),null);assert.equal(dot.hidden,true);
 });
 test('Wi-Fi loss centers the percentage and closes the ring without changing the frame', () => {
   const f = scene(), {root, label, radio, dot, track} = parts(f);

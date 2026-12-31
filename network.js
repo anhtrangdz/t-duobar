@@ -7,6 +7,56 @@ const offline = /^(?:SOS|Emergency|No SIM|No Service|Searching|Không|Đang tìm
 const sameFrame = (a,b) => Array.isArray(a) && Array.isArray(b) &&
   a.length === 4 && a.every((n,i) => Math.abs(n-b[i]) < 0.25);
 
+// A receiving iPhone can present the Wi-Fi item's network icon instead
+// of its signal view. Resolve that exact image, not the tethering activity
+// of the phone providing Internet, nor arbitrary status images on the left.
+const wifiKeys=[];
+function wifiIcon(bar) {
+  if (!wifiKeys.length) {
+    for(const name of ["STUIStatusBarWifiItem","_UIStatusBarWifiItem"]){
+      try{
+        const type=cls(name);
+        if(type)wifiKeys.push({icon:read(type,"iconDisplayIdentifier"),item:read(type,"identifier")});
+      }catch(_){}
+    }
+  }
+  for(const key of wifiKeys){
+    if(key.icon)try{
+      const display=bar.displayItemWithIdentifier_(key.icon);
+      const image=read(display,"view") || read(display,"displayable");
+      if(image && image.respondsToSelector_("superview"))return image;
+    }catch(_){}
+    if(key.item)try{
+      const image=read(bar.itemWithIdentifier_(key.item),"networkIconView");
+      if(image)return image;
+    }catch(_){}
+  }
+  return null;
+}
+function clientLink(view,name,icon){
+  if(icon && name==="UIImageView")return equal(icon,view);
+  if(!/^_?(?:STUI|UI)StatusBar(?:Image|(?:Personal)?Hotspot(?:Client|Connection))View$/.test(name)) return false;
+  if(icon)return equal(icon,view);
+  if(/Hotspot(?:Client|Connection)View$/.test(name))return true;
+  // A generic "Personal Hotspot" label is ambiguous. Accept only an explicit
+  // connection label if this OS does not expose the Wi-Fi item's identifier.
+  const label=String(read(view,"accessibilityLabel")||"").trim();
+  return /^(?:personal hotspot connection|connected to (?:a )?personal hotspot|kết nối (?:với )?điểm truy cập cá nhân)$/i.test(label);
+}
+// The same icon can become visible without a fresh didAddSubview event.
+// Check only the named Wi-Fi view, never enumerate all windows for this.
+function lateWifiIcon(rec) {
+  const v=wifiIcon(rec.bar);
+  if(!v || v.isHidden() || v.alpha()<=.02 || !clientLink(v,className(v),v) || read(v.layer(),"mask"))return false;
+  let parent=v.superview();
+  for(let n=0;parent && n<12;n++){
+    if(equal(parent,rec.host))return true;
+    if(parent.isHidden() || parent.alpha()<=.02)return false;
+    parent=parent.superview();
+  }
+  return false;
+}
+
 // Read the system's actual badge, never infer the radio type from Wi-Fi
 // being off. A cellular type glyph can be text or an image, depending on iOS.
 const typeGlyph = /^_?(?:STUI|UI)StatusBar(?:Cellular(?:Data)?Type|DataNetwork(?:Type)?|MobileDataType)(?:Item)?View$/;
@@ -52,7 +102,7 @@ function coverBadge(rec, item) {
   const layer = item.v.layer(), current = read(layer,"mask");
   if (current) {
     if (rec.cover && equal(current,rec.cover.mask)) return;
-    throw Error("Existing cellular mask");
+    throw Error("Existing network mask");
   }
   if (!rec.cover) {
     const mask = cls("CALayer").layer();
