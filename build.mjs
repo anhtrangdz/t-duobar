@@ -1,0 +1,16 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { Script } from 'node:vm';
+const file = name => new URL(name, import.meta.url);
+const read = name => readFileSync(file(name), 'utf8').replaceAll('\r\n','\n');
+const { prefs, ...info } = JSON.parse(read('manifest.json'));
+const script = read('tweak.js');
+new Script(script, {filename: 'tweak.js'});
+const encode = obj => JSON.stringify(obj, null, 2) + '\n';
+const bytes = encode({ ...info, prefs, script });
+const path = 'packages/' + info.id + '-' + info.version + '.json';
+const sha256 = createHash('sha256').update(bytes).digest('hex');
+const entry = { ...info, file: path, sha256 };
+writeFileSync(file(path), bytes);
+writeFileSync(file('repo.json'), encode({ name: 'T - DuoBar SE 3', packages: [entry] }));
+console.log(path, sha256);

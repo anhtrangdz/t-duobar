@@ -1,0 +1,17 @@
+{
+  "id": "com.34306.duobar",
+  "name": "T - DuoBar Mini",
+  "version": "2.0.0",
+  "author": "anhtrangdz · DuoBar by Huy Nguyễn (34306) · jinsb port by Mr. Potato (Mr-P0tat00)",
+  "description": "Chỉ Wi-Fi và pin trong một khung chữ nhật nhỏ bo góc. Khi mất Wi-Fi chỉ còn pin. Bản Mini độc lập dành cho SE 3, tiếp nối nguồn T - DuoBar 1.9.1.",
+  "section": "Status Bar",
+  "only": "bar",
+  "prefs": [
+    { "key": "showPercent", "kind": "switch", "title": "Hiện số phần trăm pin", "default": true },
+    { "key": "scale", "kind": "slider", "title": "Kích thước (%)", "min": 80, "max": 140, "step": 5, "default": 100 },
+    { "key": "colorMode", "kind": "choice", "title": "Màu hiển thị", "options": ["Adaptive", "White", "Black"], "default": "Adaptive" },
+    { "key": "inset", "kind": "slider", "title": "Lề phải (pt)", "min": 2, "max": 60, "step": 1, "default": 6 },
+    { "key": "offsetY", "kind": "slider", "title": "Dịch dọc (pt)", "min": -20, "max": 20, "step": 1, "default": 0 },
+    { "kind": "note", "title": "Không có Wi-Fi thì chỉ hiện pin. Lề phải càng nhỏ, biểu tượng càng sát mép. Kích thước tự giới hạn theo thanh trạng thái." }
+  ]
+}

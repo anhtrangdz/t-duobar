@@ -1,16 +1,16 @@
 {
- "name": "T - DuoBar SE 3",
- "packages": [
-  {
-   "id": "com.34306.duobar",
-   "name": "T - DuoBar",
-   "version": "1.9.1",
-   "author": "34306",
-   "description": "Horizontal Offset +200. DuoBar by Huy Nguyễn (34306). Port 1.9 by Mr. Potato (Mr-P0tat00). Unofficial SE 3 adjustment.",
-   "section": "Status Bar",
-   "only": "bar",
-   "file": "packages/com.34306.duobar-1.9.1.json",
-   "sha256": "37c70802aad67994e6b17c19dfc2120abeb01ad21d68e2e6601c2004275aada5"
-  }
- ]
+  "name": "T - DuoBar SE 3",
+  "packages": [
+    {
+      "id": "com.34306.duobar",
+      "name": "T - DuoBar Mini",
+      "version": "2.0.0",
+      "author": "anhtrangdz · DuoBar by Huy Nguyễn (34306) · jinsb port by Mr. Potato (Mr-P0tat00)",
+      "description": "Chỉ Wi-Fi và pin trong một khung chữ nhật nhỏ bo góc. Khi mất Wi-Fi chỉ còn pin. Bản Mini độc lập dành cho SE 3, tiếp nối nguồn T - DuoBar 1.9.1.",
+      "section": "Status Bar",
+      "only": "bar",
+      "file": "packages/com.34306.duobar-2.0.0.json",
+      "sha256": "59bfc65c899a041f569af52e5a252cc7647fd0bd1bd458727554df1b54549b26"
+    }
+  ]
 }
