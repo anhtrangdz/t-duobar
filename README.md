@@ -1,12 +1,12 @@
-# T – DuoBar Tròn 2.2.0
+# T – DuoBar Tròn 2.2.1
 
 DuoBar Tròn dành cho iPhone SE 3. Vòng bên phải hiển thị pin và Wi-Fi. Bạn có thể đổi tên hiển thị của nhà mạng, di chuyển tên và vạch sóng SIM độc lập. Mặc định hai mục này giữ vị trí của iOS.
 
-![Mô phỏng DuoBar 2.2.0 với tên Tráng và nhiều vị trí vạch sóng](preview.png)
+![Mô phỏng DuoBar 2.2.1 với tên Tráng và nhiều vị trí vạch sóng](preview.png)
 
 ## Cập nhật qua jinsb
 
-Nếu đang dùng **DuoBar Tròn 2.1.x**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.2.0**. Đóng hẳn rồi mở lại jinsb một lần và áp dụng **T - DuoBar Tròn** bằng **Insert**. Gói dùng lại mã định danh cũ, không cần thêm nguồn lần nữa.
+Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.2.1**. Đóng hẳn rồi mở lại jinsb một lần và áp dụng **T - DuoBar Tròn** bằng **Insert**. Gói dùng lại mã định danh và cài đặt cũ, không cần thêm nguồn lần nữa.
 
 Nếu vẫn dùng **DuoBar Mini 2.0.0**, hãy tắt Mini trước khi cập nhật để trả lại vạch sóng SIM.
 
@@ -26,15 +26,20 @@ https://raw.githubusercontent.com/anhtrangdz/t-duobar/main/repo.json
 
 Gói dùng chính biểu tượng sóng của iOS. Nếu vùng chứa giới hạn vị trí, gói giữ sóng ở chỗ cũ. Nếu iOS không cung cấp tên, có thể nhập **Tên mới** để hiện cạnh sóng. Khi nhận ra SOS, chế độ máy bay hoặc mất dịch vụ, gói nhường chỗ cho thông báo hệ thống. Nếu khung quá hẹp, tên tùy chỉnh có thể không hiện. Tắt gói trong jinsb để hoàn trả vị trí trước khi đóng ứng dụng.
 
-## Khi chuyển màn hình
+## Trung tâm điều khiển và mở khóa
 
-Bản 2.2.0 cập nhật ngay sau mỗi lần iOS bố trí thanh trạng thái. Vòng có thể chuyển sang khung mới trước khi iOS tạo xong biểu tượng pin. Nếu các biểu tượng đến muộn, gói thử lại tối đa ba lần trong chưa đầy một giây. Một lượt kiểm tra mỗi 5 giây giúp khôi phục vòng nếu bỏ lỡ sự kiện.
+Bản 2.2.0 có thể gỡ toàn bộ cụm khi lượt kiểm tra trùng lúc thanh trạng thái tạm biến mất khỏi danh sách và cửa sổ bị ẩn hoặc bị tách ra. Đã tái hiện hiện tượng này trong mô phỏng. Bản 2.2.1 giữ cụm cũ trong lúc chuyển màn hình. Khi iOS chuyển khung chứa sang thanh mới, gói dùng lại vòng pin, tên và vị trí sóng đi theo khung đó. Chỉ công tắc tắt gói mới gọi hoàn tác toàn bộ trong phiên. Nếu phiên jinsb kết thúc, hệ thống vẫn có thể trả giao diện về mặc định.
 
-Để kiểm tra, về Home từ jinsb rồi kéo Trung tâm thông báo xuống và đẩy lên vài lần mà không chạm Dynamic Island. Kiểm tra vòng pin, Wi-Fi và vạch sóng SIM sau mỗi lần chuyển. Nếu vẫn thấy pin gốc, bật **Ghi log chuyển màn hình**, lặp lại thao tác và xem các dòng `[DuoBar Tròn]` trong log jinsb. Tùy chọn này mặc định tắt.
+Gói quan sát sự kiện đóng và mở Trung tâm điều khiển nếu iOS cung cấp. Khi màn hình sáng, gói kiểm tra trạng thái các thành phần đã biết mỗi giây và tìm lại danh sách thanh mỗi 5 giây. Sau khi chuyển màn hình, gói kiểm tra lại tối đa 3 lần trong chưa đầy một giây để nhận thanh mới xuất hiện trễ. Khi nhận được trạng thái màn hình tắt, gói tạm dừng kiểm tra định kỳ.
+
+Để kiểm tra, mở bảng Wi-Fi trong Trung tâm điều khiển, chờ hơn 5 giây rồi đóng. Lặp lại với thao tác nhanh và thử khóa rồi mở máy. Theo dõi cả vòng pin, tên và sóng SIM mà không chạm Dynamic Island. Tùy chọn **Ghi log chuyển màn hình** mặc định tắt.
 
 | Dòng log | Ý nghĩa |
 | --- | --- |
 | `screen change` | Đã nhận sự kiện chuyển màn hình |
+| `control-center`, `control-window`, `control-state` | Thay đổi ở Trung tâm điều khiển |
+| `wake` / `resume` | Màn hình bật lại hoặc bộ hẹn giờ chạy lại sau gián đoạn |
+| `waiting-window` | Đang giữ cụm trong lúc thanh trạng thái tạm tách khỏi cửa sổ |
 | `waiting-data` | Chưa có dữ liệu pin hợp lệ |
 | `waiting-icons` | Chưa tìm thấy biểu tượng cần thay |
 | `waiting-space` | Chưa có đủ chỗ cho vòng |
@@ -64,6 +69,6 @@ Có thể dựng lại ảnh bằng `node design.mjs` và `node preview.mjs` v�
 
 ## Ghi công
 
-[DuoBar](https://github.com/34306/DuoBar) và [jinsb](https://github.com/34306/jinsb) do Huy Nguyễn (34306) phát triển. [Bản chuyển DuoBar sang jinsb](https://github.com/Mr-P0tat00/jinsb-duobar) do Mr. Potato (Mr-P0tat00) công bố. Bản 2.2.0 do anhtrangdz tùy biến cho iPhone SE 3.
+[DuoBar](https://github.com/34306/DuoBar) và [jinsb](https://github.com/34306/jinsb) do Huy Nguyễn (34306) phát triển. [Bản chuyển DuoBar sang jinsb](https://github.com/Mr-P0tat00/jinsb-duobar) do Mr. Potato (Mr-P0tat00) công bố. Bản 2.2.1 do anhtrangdz tùy biến cho iPhone SE 3, có tham khảo cách [NetHUD](https://github.com/34306/jinsb/blob/main/tweak_sources/NetHUD/Tweak.x) nhận diện thanh được tạo lại sau mở khóa.
 
 Phần bố trí mạng được viết riêng cho gói này. Tài liệu tham khảo gồm [cài đặt của jinsb](https://github.com/34306/jinsb/tree/main/source_template), cách nhận diện nhãn nhà mạng trong [NoClutter](https://github.com/QuixThe2nd/NoClutter/blob/master/Tweak.xm) và [mô tả thuộc tính tên mạng](https://github.com/nst/iOS-Runtime-Headers/blob/master/PrivateFrameworks/UIKitCore.framework/_UIStatusBarDataCellularEntry.h).

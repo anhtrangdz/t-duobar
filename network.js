@@ -140,11 +140,13 @@ function placeNetwork(rec, info, center, occupied, targets) {
         if (!sameFrame(read(label,"frame"),box)) label.setFrame_(box);
         if (!equal(label.superview(),rec.host)) rec.host.addSubview_(label);
         if (label.isHidden()) label.setHidden_(false);
+        if (label.alpha() < 0.99) label.setAlpha_(1);
         for (const c of carriers) targets.push(c.v);
         placed=true;
       }
     }
   }
   if (!placed && rec.label && !rec.label.isHidden()) rec.label.setHidden_(true);
+  rec.labelExpected=placed;
   if (!placed && (net?.blocked || prefs.carrier !== "Ẩn")) for (const c of carriers) occupied.push(c.rect);
 }

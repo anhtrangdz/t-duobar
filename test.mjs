@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.2.0');
+  assert.equal(entry.version, '2.2.1');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -271,6 +271,9 @@ test('disappearing host, missing layout API and drawing errors recover', () => {
   assert.equal(f.badge().hidden,false);
   stockSIM(f);
   f.bars = []; f.tick();
+  assert.equal(f.badge().hidden,false);
+  assert.equal(f.battery.hidden,true);
+  f.toggle(false);
   assert.equal(f.badge(),undefined);
   assert.equal(f.battery.hidden,false);
   assert.equal(f.signal.hidden,false);
@@ -441,7 +444,7 @@ test('Home appearance discovers both an existing bar and a replacement arriving 
   f.queue.shift()();
   f.bars.push(home.bar);
   f.flush();
-  assert.equal(f.now,320);
+  assert.equal(f.now,920);
   assert.equal(home.badge().hidden,false);
   assert.equal(home.sim.hiddenWrites,undefined);
   assert.equal(f.badge().hidden,false);
@@ -490,6 +493,13 @@ test('an attached visible bar survives repeated omissions during window discover
   home.bar.windowRef = null;
   f.bars.pop();
   f.tick();
+  assert.equal(home.badge(),badge);
+  assert.equal(home.battery.hidden,true);
+  f.tick();
+  const n=home.host.reads;
+  f.tick(30);
+  assert.equal(home.host.reads,n);
+  f.toggle(false);
   assert.equal(home.badge(),undefined);
   assert.equal(home.battery.hidden,false);
 });
@@ -540,18 +550,21 @@ test('a newly visible bar repairs z-order, reset frame and visibility in the lay
   stockSIM(f);
 });
 
-test('lost layout timer does not block discovery or resurrect a detached bar', () => {
+test('lost layout timer does not block discovery or modify a detached bar', () => {
   const f = scene(), home = screen(f);
   f.layout();
   f.bars.splice(0,1,home.bar);
-  assert.equal(f.interval,5);
+  assert.equal(f.interval,1);
   f.tick();
   assert.equal(home.badge().hidden,false);
-  assert.equal(f.badge(),undefined);
+  const reads=f.host.reads;
+  assert.equal(f.badge().hidden,false);
   f.flush();
-  assert.equal(f.badge(),undefined);
-  assert.equal(f.battery.hidden,false);
+  assert.equal(f.host.reads,reads);
+  assert.equal(f.battery.hidden,true);
   assert.equal(home.sim.hiddenWrites,undefined);
+  f.toggle(false);
+  assert.equal(f.battery.hidden,false);
 });
 
 test('zero-sized foreground uses the measured status bar and moves back without duplicating the badge', () => {
@@ -786,4 +799,202 @@ test('two SIM views in a cellular group move without hiding service and privacy 
   f.toggle(false);
   assert.deepEqual(f.signal.rect,[2,4,17,12]);
   assert.deepEqual(secondary.rect,[21,4,17,12]);
+});
+
+function activeDial() {
+  const f=withCarrier({carrierText:'Tráng',signalSide:'Trái',carrierSide:'Trái'});
+  f.win=f.bar.windowRef=new Node('UIWindow');
+  f.root=f.badge(); f.alias=nameLabel(f);
+  return f;
+}
+function intact(f) {
+  assert.ok(f.badge()===f.root,'the same dial stays mounted');
+  assert.equal(f.root.hidden,false);
+  assert.equal(f.root.alpha(),1);
+  assert.ok(f.root.rect[2]>0);
+  assert.equal(f.battery.hidden,true);
+  assert.equal(f.radio.hidden,true);
+  assert.equal(f.carrier.hidden,true);
+  assert.ok(f.alias===nameLabel(f),'carrier label stays mounted');
+  assert.equal(f.alias.alpha(),1);
+  assert.equal(f.signal.rect[0],6);
+}
+test('Control Center overlapping discovery must not restore stock UI even for one tick',()=>{
+  for (const target of ['win','bar']) {
+    const f=activeDial();
+    const start=f.saved.length;
+    for (let i=0; i<16; ++i) {
+      f.bars=[]; f[target].hidden=true;
+      f.tick();
+      intact(f);
+      f[target].hidden=false; f.bars=[f.bar];
+      intact(f);
+      f.tick();
+      intact(f);
+    }
+    assert.equal(f.saved.length,start);
+  }
+});
+test('a short windowless interval at the refresh boundary preserves all customization',()=>{
+  const f=activeDial();
+  f.bars=[]; f.bar.windowRef=null;
+  f.tick();
+  intact(f);
+  f.bar.windowRef=f.win;
+  f.bars=[f.bar];
+  f.tick();
+  intact(f);
+  f.toggle(false);
+  assert.equal(f.badge(),undefined);
+  assert.equal(f.battery.hidden,false);
+  assert.equal(f.carrier.hidden,false);
+  assert.equal(f.signal.rect[0],289);
+});
+test('a detached dial with a zeroed frame and alpha is repaired at its first layout',()=>{
+  const f=activeDial();
+  f.root.removeFromSuperview();
+  f.root.rect=[0,0,0,0]; f.root.opacity=0; f.alias.opacity=0;
+  f.layout();
+  intact(f);
+});
+
+test('Control Center dismissal repairs even with no layout and delayed window discovery',()=>{
+  const f=activeDial();
+  const control=new Node('CCUIModularControlCenterOverlayViewController');
+  for(let i=0; i<30; ++i) {
+    f.win.hidden=true; f.bars=[];
+    f.fire(control,'viewDidAppear:',true);
+    f.flush();
+    intact(f);
+    f.battery.hidden=f.radio.hidden=f.carrier.hidden=false;
+    f.signal.rect=[289,4,17,12];
+    f.root.removeFromSuperview(); f.alias.removeFromSuperview();
+    f.fire(control,'viewDidDisappear:',true,()=>{f.win.hidden=false;});
+    intact(f);
+    f.bars=[f.bar];
+    f.flush();
+    intact(f);
+    assert.equal(f.host.items.filter(v=>v.id===0x54444d32).length,1);
+  }
+  assert.equal(f.paths,3);
+});
+test('the last Control Center pass finds a completely new bar after 320 ms even when the old one is ready',()=>{
+  const f=activeDial(), home=screen(f);
+  const cc=new Node('SBControlCenterWindow');
+  f.fire(cc,'setHidden:',true);
+  f.queue.shift()(); f.queue.shift()();
+  assert.equal(f.now,320);
+  f.bars=[home.bar];
+  f.queue.shift()();
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.battery.hidden,true);
+  assert.equal(home.sim.rect[0],6);
+  assert.equal(home.host.items.find(v=>v.id===0x54444d33).label,'Tráng');
+  assert.equal(f.queue.length,0);
+});
+test('sleep suppresses discovery, then wake repairs the entire cluster and invalidates suspended work',()=>{
+  const f=activeDial();
+  f.layout();
+  const stale=f.queue.shift();
+  const searches=f.count;
+  f.lit=false; f.bars=[]; f.bar.windowRef=null;
+  f.tick(600);
+  assert.equal(f.count,searches);
+  intact(f);
+  f.signal.rect=[289,4,17,12]; f.root.hidden=true; f.alias.hidden=true;
+  f.battery.hidden=f.radio.hidden=f.carrier.hidden=false;
+  f.bars=[f.bar]; f.lit=true; f.bar.windowRef=f.win;
+  f.tick(1);
+  intact(f);
+  const reads=f.host.reads;
+  stale();
+  assert.equal(f.host.reads,reads);
+  f.flush();
+  intact(f);
+});
+test('foreground attachment handles a rebuilt status bar before it is in the window list',()=>{
+  const f=activeDial(), newBar=screen(f);
+  f.fire(newBar.host,'didMoveToWindow');
+  assert.equal(newBar.badge().hidden,false);
+  assert.equal(newBar.battery.hidden,true);
+  assert.equal(newBar.sim.rect[0],6);
+  f.flush();
+  assert.equal(f.queue.length,0);
+});
+test('when the host misses wake events an elapsed timer gap triggers immediate rediscovery',()=>{
+  const f=scene({noHook:true}), home=screen(f);
+  f.now+=60000;
+  f.bars=[home.bar];
+  f.tick(1);
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.battery.hidden,true);
+  f.flush();
+  assert.equal(f.queue.length,0);
+});
+test('idle checks skip tree traversal and repair a silent iOS reset on a known bar',()=>{
+  const f=activeDial();
+  const n=f.host.reads;
+  f.tick(3);
+  assert.equal(f.count,1);
+  assert.equal(f.host.reads,n);
+  f.signal.rect=[289,4,17,12]; f.root.opacity=0; f.alias.hidden=true;
+  f.radio.hidden=f.battery.hidden=f.carrier.hidden=false;
+  f.tick(1);
+  intact(f);
+  assert.equal(f.count,1);
+  assert.equal(f.host.reads,n+1);
+});
+test('fallback Control Center state detects the return when the view callbacks are unavailable',()=>{
+  const f=scene({noHook:true}), home=screen(f);
+  f.panel=true;
+  f.tick(1); f.flush();
+  f.bars=[home.bar]; f.panel=false; f.tick(1);
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.battery.hidden,true);
+  f.flush();
+});
+test('a parked bar returns with the same views and never rolls back, even when a delayed job runs after disable',()=>{
+  const f=activeDial();
+  f.bars=[]; f.bar.windowRef=null; f.tick(30);
+  intact(f);
+  f.bar.windowRef=f.win; f.fire(f.bar,'didMoveToWindow');
+  intact(f);
+  f.toggle(false);
+  f.flush(); f.tick(15);
+  assert.equal(f.badge(),undefined);
+  assert.equal(nameLabel(f),undefined);
+  assert.equal(f.battery.hidden,false);
+  assert.equal(f.carrier.hidden,false);
+  assert.equal(f.signal.rect[0],289);
+});
+
+test('a reused foreground transfers to a replacement bar without stealing hidden stock icons',()=>{
+  const f=activeDial(), old=f.bar, next=new Node(old.name);
+  next.windowRef=f.win;
+  next.foregroundView=()=>f.host;
+  next.currentData=old.currentData;
+  const registered=f.saved.length;
+  f.bars=[next];
+  old.windowRef=null;
+  next.addSubview_(f.host);
+  f.fire(f.host,'didMoveToWindow');
+  intact(f);
+  f.fire(old,'layoutSubviews'); // stale getter on the old bar
+  f.flush();
+  f.tick(10);
+  intact(f);
+  assert.equal(f.saved.length,registered);
+  f.toggle(false);
+  assert.equal(f.battery.hidden,false);
+  assert.equal(f.signal.rect[0],289);
+});
+test('a pending layout during a hidden window cannot adopt its temporary empty foreground',()=>{
+  const f=activeDial(), original=f.host;
+  f.layout();
+  f.win.hidden=true;
+  f.host=f.bar.addSubview_(new Node('STUIStatusBarForegroundView'));
+  f.flush();
+  f.host=original;
+  f.win.hidden=false;
+  intact(f);
 });

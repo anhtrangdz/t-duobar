@@ -32,7 +32,8 @@ export class Node extends ObjectRef {
     this.items.push(v);
   }
   subviews() { this.reads++; return this.items.slice(); }
-  alpha() { return 1; }
+  alpha() { return this.opacity ?? 1; }
+  setAlpha_(n) { this.opacity=n; }
   bounds() { return [0,0,this.rect[2],this.rect[3]]; }
   tag() { return this.id || 0; }
   setTag_(x) { this.id = x; }
@@ -80,10 +81,16 @@ export function scene(conf = {}) {
   const white = new Ink(1,1,1), black = new Ink(0,0,0);
   const process = new ObjectRef();
   process.isLowPowerModeEnabled = () => f.power;
+  const backlight = Object.assign(new ObjectRef(), {screenIsOn:()=>f.lit ?? true});
+  const control = Object.assign(new ObjectRef(), {isVisible:()=>!!f.panel});
   const alloc = name => ({ alloc: () => ({ initWithFrame_: frame => new Node(name, Array.from(frame)) }) });
   const api = {
     STUIStatusBar: {}, STUIStatusBarBatteryView: {}, STUIStatusBarWifiSignalView: {},
     SBHomeScreenViewController: {}, CSCoverSheetViewController: {},
+    STUIStatusBarForegroundView:{}, SBControlCenterWindow:{},
+    CCUIModularControlCenterOverlayViewController:{},
+    SBBacklightController: Object.assign(new ObjectRef(), {sharedInstance:()=>backlight}),
+    SBControlCenterController: Object.assign(new ObjectRef(), {sharedInstance:()=>control}),
     UIView: alloc('UIView'), UILabel: alloc('UILabel'),
     UIFont: {systemFontOfSize_weight_: (size, weight) => ({size, weight})},
     UIColor: { clearColor: () => new Ink(0,0,0,0), whiteColor: () => white, blackColor: () => black,
@@ -138,7 +145,12 @@ export function scene(conf = {}) {
     onPrefs: cb => { f.change = cb; }, onSwitch: cb => { f.toggle = cb; },
     whenGone: (node, method, value) => f.saved.push(() => node.setHidden_(value)),
     after: (dt, cb) => f.queue.push(() => { f.now += dt*1000; cb(); }),
-    every: (dt, cb) => { f.interval = dt; f.tick = () => { f.now += dt*1000; cb(); }; }
+    every: (dt, cb) => {
+      f.interval = dt;
+      f.tick = (seconds = 5) => {
+        for(let i = 0; i < seconds; i += dt) { f.now += dt*1000; cb(); }
+      };
+    }
   };
   runInNewContext(pkg.script, f.context, {timeout: 1000});
   return f;
