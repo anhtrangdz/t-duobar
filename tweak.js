@@ -1,4 +1,4 @@
-// T - DuoBar Tròn 2.3.0 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.3.1 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
@@ -63,7 +63,8 @@ function sample(bar) {
     return {pct:null, wifi:-1, plugged:false, saving:false};
   }
   const state = read(battery, "state");
-  const signal = read(wifi, "isEnabled") ? read(wifi, "displayValue") : null;
+  const connected = read(wifi,"isEnabled") && (read(wifi,"isConnected") ?? true);
+  const signal = connected ? read(wifi, "displayValue") : null;
   const power = read(cls("NSProcessInfo"), "processInfo");
   const result = { pct: Math.round(value), plugged: state === 1 || state === 2,
     saving: !!read(power, "isLowPowerModeEnabled"),
@@ -230,13 +231,14 @@ function paintClock(ui, spec) {
   ui.clockVisible = true;
   syncClock(ui,Date.now());
 }
-function paint(ui, frame, data, tint, clock) {
+function paint(ui, frame, data, tint, clock, mobile, hold) {
   const d = frame[2], online = data.wifi >= 0;
-  const size = [d, prefs.digits, online, prefs.digits && data.pct === 100].join("/");
+  const split = online || !!mobile || hold;
+  const size = [d, prefs.digits, online, split, prefs.digits && data.pct === 100].join("/");
   const location = frame.join(",");
   if (ui.location !== location) ui.root.setFrame_(frame);
   if (size !== ui.size) {
-    const g = dial(d, prefs.digits, online, data.pct === 100);
+    const g = dial(d, prefs.digits, split, data.pct === 100);
     setArc([ui.track,ui.level], g.ring, d);
     ui.label.setFrame_(g.label);
     ui.label.setHidden_(!prefs.digits);
@@ -297,10 +299,11 @@ function identify(name, v) {
   }
   return "";
 }
-function inspect(rec) {
+function inspect(rec, cellular) {
   const { host, owned } = rec;
   const bounds = host.bounds(), hits = [], blocks = [];
-  const signals = [], carriers = [], net = carrierInfo(rec.bar);
+  const signals = [], carriers = [], badges = [], net = carrierInfo(rec.bar);
+  let emergency = false;
   let color, labelColor, anchor, alternate, remaining = 150, front = false;
   function visit(parent, depth) {
     if (depth > 12) throw Error("Status subtree is too deep");
@@ -338,7 +341,11 @@ function inspect(rec) {
         continue;
       }
       if (!labelColor && /String|Label/.test(name)) labelColor = read(v, "textColor");
-      if (net && /Airplane|SOS|Emergency|NoService/i.test(name)) net.blocked = true;
+      if (/Airplane|SOS|Emergency|NoService/i.test(name) ||
+          (cellular && /StringView|Label/.test(name) && offline.test(String(read(v,"text")||"").trim()))) {
+        emergency = true;
+        if (net) net.blocked = true;
+      }
       if (status.test(name) && /(?:Cellular|Carrier|Service)(?:Group|Container|Item)View$/.test(name) &&
           !protectedIcon.test(name) && (v.subviews() || []).length) {
         visit(v,depth+1);
@@ -351,7 +358,16 @@ function inspect(rec) {
         if (signalType.test(name)) {
           signals.push({v,rect:screen});
           if (prefs.signal !== "Gốc") continue;
-        } else if (isCarrier(net,v,name)) {
+        } else if (cellular && !emergency && w<=64 && h<=32 && !contains(rec.owned,v)) {
+          const badge = cellularBadge(v,name);
+          const mask = badge && read(v.layer(),"mask");
+          if (badge && (!mask || equal(mask,rec.cover?.mask))) {
+            badges.push({...badge,rect:screen});
+            blocks.push(screen);
+            continue;
+          }
+        }
+        if (isCarrier(net,v,name)) {
           carriers.push({v,rect:screen,text:String(read(v,"text") || "").trim()});
           continue;
         }
@@ -362,13 +378,16 @@ function inspect(rec) {
     }
   }
   visit(host, 0);
+  const mobile = !emergency && !net?.blocked && badges.length===1 ? badges[0] : null;
+  if (mobile) blocks.splice(blocks.indexOf(mobile.rect),1);
   blocks.sort((a,b) => a[0]-b[0]);
-  return { bounds, hits, blocks, front, signals, carriers, net, anchor:anchor || alternate, tint:color || labelColor || white };
+  return { bounds, hits, blocks, front, signals, carriers, net, mobile, anchor:anchor || alternate, tint:color || labelColor || white };
 }
 
 // Called exclusively by the user's off switch. A visibility or discovery
 // change is never an instruction to put the system cluster back.
 function disableBar(rec) {
+  try { releaseBadge(rec); } catch (_) {}
   clearNetwork(rec);
   if (rec.ui) {
     try {
@@ -405,7 +424,7 @@ function render(rec, edit) {
   const data = edit && rec.data ? rec.data : sample(rec.bar);
   const scan = !edit || !rec.info;
   if (scan) {
-    rec.info = inspect(rec);
+    rec.info = inspect(rec,data.wifi<0);
     rec.registered = rec.registered.filter(v => contains(rec.owned,v) || contains(rec.info.hits, v) ||
       rec.info.carriers.some(c=>equal(v,c.v)) || rec.info.signals.some(s=>equal(v,s.v)));
   }
@@ -449,6 +468,7 @@ function render(rec, edit) {
   // Never re-expose stock battery glyphs during a layout/data gap.
   // An incoming foreground can reuse the dial before it has any icons.
   if (!box || (!info.hits.length && !rec.ui)) {
+    if (!box || !rec.ui) releaseBadge(rec);
     rec.reason = box ? "waiting-icons" : "waiting-space";
     if (rec.ui && !box && info.bounds[2] >= 40 && info.bounds[3] >= 16)
       rec.ui.root.setHidden_(true);
@@ -465,7 +485,24 @@ function render(rec, edit) {
     if (Array.isArray(frame) && frame.some((n,i) => Math.abs(n - box[i]) > 0.24))
       ui.location = null;
   }
-  paint(ui, box, data, info.tint, plan.clock);
+  // Wi-Fi can disappear one layout before the new cellular badge arrives.
+  // Keep the top slot for a short handoff without inventing any signal.
+  const now = Date.now(), connected = data.wifi>=0 || !!info.mobile;
+  if (connected) rec.lostNetwork = null;
+  else if (rec.connected) rec.lostNetwork = now;
+  rec.connected = connected;
+  const hold = rec.lostNetwork!=null && now>=rec.lostNetwork && now-rec.lostNetwork<1500;
+  rec.waitingNetwork = hold;
+  paint(ui, box, data, info.tint, plan.clock, info.mobile, hold);
+  try {
+    paintMobile(ui,info.mobile,box[2]);
+    coverBadge(rec,info.mobile);
+  } catch (_) {
+    try { releaseBadge(rec); } catch (_) {}
+    if (ui.mobile) ui.mobile.removeFromSuperview();
+    ui.mobile = null;
+    if (prefs.debug) log("[DuoBar Tròn] cellular glyph unavailable");
+  }
   rec.clockRequested = prefs.clock;
   if (!attached) rec.host.addSubview_(ui.root);
   else if (scan && !info.front && rec.host.respondsToSelector_("bringSubviewToFront:"))
@@ -546,6 +583,7 @@ function syncBar(bar) {
   } else if (!equal(host, rec.host)) {
     // UIKit can keep the outgoing foreground attached for a crossfade.
     // Reuse the same dial. Restore old icons only after detachment.
+    releaseBadge(rec);
     clearNetwork(rec);
     rec.info = null;
     rec.host = host;
@@ -692,8 +730,17 @@ function glyphAttached(view) {
   const owner = containingBar(view);
   if (owner) changed(owner);
 }
-for (const name of ["STUIStatusBarBatteryView", "STUIStatusBarWifiSignalView","STUIStatusBarCellularSignalView"])
+for (const name of ["STUIStatusBarBatteryView", "STUIStatusBarWifiSignalView","STUIStatusBarCellularSignalView",
+    "STUIStatusBarCellularTypeView","_UIStatusBarCellularTypeView","STUIStatusBarDataNetworkTypeView"])
   watch(name, "didMoveToWindow", glyphAttached);
+// A reused cellular string can become an emergency notice before layout.
+// Check only a radio label or a view we currently cover, never general text.
+for (const name of ["STUIStatusBarStringView","_UIStatusBarStringView"]) {
+  watch(name,"setText:",view=>{
+    if (bars.some(r=>r.cover && equal(r.cover.v,view)) || radioText(read(view,"text")))
+      glyphAttached(view);
+  });
+}
 // UIKit can unhide a battery between layouts. Reassert only glyphs this
 // instance already owns, leaving all unrelated views entirely alone.
 for (const name of ["STUIStatusBarBatteryView","STUIStatusBarWifiSignalView"]) {
@@ -752,6 +799,15 @@ function needsRepair(rec) {
   if (!equal(foreground(rec.bar),rec.host)) return true;
   if (rec.clockRequested !== prefs.clock || !rec.info || !sameFrame(rec.host.bounds(),rec.info.bounds)) return true;
   if (rec.info.hits.some(v=>!read(v,"superview"))) return true;
+  if (rec.waitingNetwork) return true;
+  if (rec.info.mobile) {
+    const m = rec.info.mobile;
+    if (!rec.cover || m.v.isHidden() || m.v.alpha()<=0.02 || !read(m.v,"superview") ||
+        !equal(read(rec.cover.layer,"mask"),rec.cover.mask) ||
+        !equal(read(rec.ui.mobile,"superview"),rec.ui.root)) return true;
+    const value = m.text && read(m.v,"text");
+    if (value!=null && radioText(value)!==m.text) return true;
+  }
   const root = rec.ui.root;
   if (!equal(root.superview(),rec.host) || root.isHidden() || root.alpha() < 0.99) return true;
   const frame = read(root,"frame");

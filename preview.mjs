@@ -1,6 +1,6 @@
 // Render a static design sheet from the same UIKit calls the package made.
 // Run with Node.js and Playwright. CHROME_PATH can point to a local Chromium.
-import { entry, scene } from './mock.mjs';
+import { entry, scene, Node } from './mock.mjs';
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
@@ -20,7 +20,14 @@ function draw(v) {
   return `<g transform="translate(${x} ${y})">${rect}${v.layers.map(draw).join('')}${label}${v.items.map(draw).join('')}</g>`;
 }
 function badge(options, zoom, inBar = false) {
-  const f = scene({...options, data:{now:new Date(2026,6,1,21,36).getTime(),...options.data}});
+  const f = scene({...options, data:{now:new Date(2026,6,1,21,36).getTime(),...options.data},
+    prepare(s) {
+      options.prepare?.(s);
+      if (options.data?.mobile) {
+        const view=s.host.addSubview_(new Node('STUIStatusBarCellularTypeView',[60,6,21,13]));
+        view.label=options.data.mobile;
+      }
+    }});
   const v = f.badge();
   const [, , width, height] = v.rect;
   const clock = v.items[2];
@@ -37,18 +44,18 @@ function badge(options, zoom, inBar = false) {
   return `<svg viewBox="0 0 ${w} ${h}" width="${w*zoom}" height="${h*zoom}">${time}${draw(v)}</svg>`;
 }
 const shots = [
-  ['Pin 85%',80,{percent:85}],
-  ['Đang sạc',100,{percent:100,state:1}],
-  ['Pin yếu',115,{percent:16,wifi:1}],
-  ['Tắt Wi-Fi',140,{wifi:-1,percent:62}]
+  ['Wi-Fi',80,{percent:85}],
+  ['5G · Đang sạc',100,{percent:100,state:1,wifi:-1,mobile:'5G'}],
+  ['4G · Pin yếu',115,{percent:16,wifi:-1,mobile:'4G'}],
+  ['LTE',140,{wifi:-1,percent:62,mobile:'LTE'}]
 ];
 const tiles = shots.map(([name,scale,data],i) => `<section>
   <div>${badge({data,height:54,prefs:{showClock:true,scale,colorMode:i===2?'Black':'White'}},4)}</div>
   <b>${name}</b><small>${scale}%</small></section>`).join('');
-const strips = [true,false].map(island=>{
-  const height=island?44:32;
-  return `<article><b>${island?'115%':'100%'}</b><div>${badge({height,island,
-    prefs:{showClock:true,scale:island?115:100,carrierText:'Tráng',carrierSide:'Trái',signalSide:island?'Trái':'Phải'},
+const strips = [false,true].map(cell=>{
+  const height=44;
+  return `<article><b>${cell?'5G':'Wi-Fi'}</b><div>${badge({height,island:true,data:cell?{wifi:-1,mobile:'5G'}:{},
+    prefs:{showClock:true,scale:115,carrierText:'Tráng',carrierSide:'Trái',signalSide:'Trái'},
     prepare(f){f.battery.rect=[342,height/2-6,26,12];f.signal.rect=[313,height/2-6,17,12];}},2,true)}</div></article>`;
 }).join('');
 const doc = `<!doctype html><html lang="vi"><meta charset="UTF-8"><style>
@@ -70,8 +77,8 @@ article b{font-size:20px;font-weight:600;color:#3a4d65}
 h2{font-size:20px;font-weight:600;margin:26px 0 14px}
 footer{font-size:15px;margin-top:22px;color:#53637f}</style>
 <header><h1>DuoBar Tròn</h1><span>iPhone SE 3 &nbsp; / &nbsp; ${entry.version}</span></header>
-<main>${tiles}</main><h2>Đồng hồ dưới vòng pin · Màn hình rộng 375 pt</h2>${strips}
-<footer>Ảnh mô phỏng. Giờ dưới pin theo định dạng 24 giờ. Đồng hồ gốc của iOS giữ nguyên nếu đang hiển thị.</footer></html>`;
+<main>${tiles}</main><h2>Chuyển từ Wi-Fi sang 5G · Kích thước 115%</h2>${strips}
+<footer>Ảnh mô phỏng trên màn hình rộng 375 pt. Vị trí phần trăm pin, giờ và vạch sóng SIM giữ nguyên.</footer></html>`;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browser = await chromium.launch({headless:true, executablePath: existsSync(chrome) ? chrome : undefined});
 try {

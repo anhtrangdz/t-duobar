@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.3.0');
+  assert.equal(entry.version, '2.3.1');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -50,6 +50,7 @@ test('Wi-Fi loss centers the percentage and closes the ring without changing the
   const frame = root.rect.slice(), d = frame[2];
   for (const wifi of [-1,0,1,2,3,-1,2]) {
     f.wifi = wifi;
+    f.layout(); f.flush();
     f.tick();
     assert.equal(root, f.badge());
     assert.deepEqual(root.rect, frame);
@@ -345,13 +346,16 @@ test('replacement Wi-Fi glyph and 5G service label do not require a layout event
   cell.label='5G';
   f.wifi=-1; f.tick();
   assert.equal(cell.hidden,false);
+  assert.ok(cell.mask());
+  assert.equal(f.badge().items[2].label,'5G');
   assert.equal(parts(f).dot.hidden,true);
-  assert.ok(f.badge().rect[0] >= 344);
+  assert.equal(f.badge().rect[0],350);
   const wifi=f.host.addSubview_(new Node('_UIStatusBarWifiSignalView',[325,4,16,12]));
   cell.hidden=true; f.wifi=2; f.tick();
   assert.equal(wifi.hidden,true);
   assert.equal(parts(f).dot.hidden,false);
   assert.equal(cell.hiddenWrites,undefined);
+  assert.equal(cell.mask(),null);
   stockSIM(f);
 });
 
@@ -1120,4 +1124,135 @@ test('a clock setting changed while the bar was hidden applies when it becomes v
   f.prefs.showClock=true; f.change();
   f.bar.hidden=false; f.tick(1);
   assert.equal(clock.hidden,false);
+});
+
+function mobileScene() {
+  const f = scene({height:44,prefs:{showClock:true,scale:115,carrierText:'Tráng',
+    carrierSide:'Trái',signalSide:'Trái'}});
+  f.bar.windowRef=new Node('UIWindow');
+  f.cell=f.host.addSubview_(new Node('STUIStatusBarStringView',[51,15,19,13]));
+  f.cell.label='5G';
+  f.wifi=-1;
+  f.layout(); f.flush();
+  return f;
+}
+test('SE 3: 5G replaces Wi-Fi without moving percentage, time, SIM or carrier',()=>{
+  const f=mobileScene(), {root,label,dot,radio}=parts(f);
+  const [,,clock,mobile]=root.items;
+  const geometry=()=>[root,label,clock,f.signal,nameLabel(f)].map(v=>v.rect.slice());
+  const before=geometry();
+  assert.equal(mobile.label,'5G');
+  assert.ok(f.cell.mask());
+  assert.equal(f.cell.hiddenWrites,undefined);
+  assert.ok(dot.hidden && radio.every(v=>v.hidden));
+  assert.ok(label.rect[1]+label.rect[3]<mobile.rect[1]);
+  assert.ok(mobile.rect[1]+mobile.rect[3]<clock.rect[1]);
+  const saved=f.saved.length;
+  for(let i=0;i<30;++i) {
+    f.wifi=2; f.cell.hidden=true;
+    f.layout(); f.flush();
+    assert.ok(mobile.hidden);
+    assert.equal(f.cell.mask(),null);
+    assert.ok(!dot.hidden && radio.every(v=>!v.hidden));
+    assert.deepEqual(geometry(),before);
+    f.wifi=-1;
+    f.layout();
+    assert.deepEqual(geometry(),before);
+    f.cell.hidden=false; f.cell.label=i%2?'5G':'4G';
+    f.flush();
+    assert.equal(mobile.label,f.cell.label);
+    assert.equal(mobile.hidden,false);
+    assert.ok(f.cell.mask());
+    assert.deepEqual(geometry(),before);
+  }
+  assert.equal(root.items.length,4);
+  assert.equal(f.saved.length,saved);
+  f.toggle(false);
+  assert.equal(f.cell.mask(),null);
+  assert.equal(f.cell.hiddenWrites,undefined);
+});
+test('late 5G after a long idle period preserves the top slot without reusing stale data',()=>{
+  const f=clockScene(), {root,label}=parts(f);
+  const top=label.rect.slice();
+  f.tick(3); f.wifi=-1; f.layout(); f.flush();
+  assert.deepEqual(label.rect,top);
+  assert.equal(root.items.length,3);
+  const v=f.host.addSubview_(new Node('_UIStatusBarCellularTypeView',[45,4,22,12]));
+  v.addSubview_(new Node('UILabel')).label='LTE';
+  f.tick(1);
+  assert.equal(root.items[3].label,'LTE');
+  assert.ok(v.mask());
+  assert.deepEqual(label.rect,top);
+  v.removeFromSuperview(); f.tick(1);
+  assert.equal(v.mask(),null);
+  assert.equal(root.items[3].hidden,true);
+  f.tick(3);
+  assert.ok(label.rect[1]>top[1]);
+});
+test('cellular symbols follow recycled status labels and never obscure an SOS message',()=>{
+  const f=mobileScene(), mobile=f.badge().items[3];
+  for (const value of ['LTE','5G+','4G','5G UC','5G']) {
+    f.cell.label=value; f.tick(1);
+    assert.equal(mobile.label,value.replace(' ',''));
+    assert.ok(f.cell.mask());
+  }
+  f.fire(f.cell,'setText:','SOS',()=>{f.cell.label='SOS';});
+  assert.equal(f.cell.mask(),null);
+  assert.equal(f.cell.hidden,false);
+  assert.equal(mobile.hidden,true);
+  f.flush();
+  assert.equal(f.cell.hiddenWrites,undefined);
+});
+test('a cellular image uses the original artwork and respects an existing system mask',()=>{
+  const f=clockScene(), v=f.host.addSubview_(new Node('STUIStatusBarCellularTypeView',[50,4,16,12]));
+  const systemMask=new Node('CALayer'), image=new Node('UIImage');
+  v.image=()=>image;
+  v.setMask_(systemMask);
+  f.wifi=-1; f.layout();
+  assert.equal(v.mask(),systemMask);
+  assert.equal(f.badge().items.length,3);
+  v.setMask_(null); f.layout();
+  assert.equal(f.badge().items[3].imageValue,image);
+  assert.equal(f.badge().items[3].mode,1);
+  assert.ok(v.mask());
+  for (const cleanup of f.saved) cleanup();
+  assert.equal(v.mask(),null);
+});
+test('a mobile glyph is released when system space disappears or the host changes',()=>{
+  const f=mobileScene();
+  const old=f.cell;
+  f.host.rect=[0,0,0,0];
+  f.host.removeFromSuperview();
+  f.host=f.bar.addSubview_(new Node('STUIStatusBarForegroundView',[0,0,375,44]));
+  f.host.addSubview_(f.battery);
+  f.layout();
+  assert.equal(old.mask(),null);
+  assert.equal(f.badge().items[3].hidden,true);
+});
+test('no cellular label is invented for Wi-Fi loss or an ambiguous dual SIM display',()=>{
+  const f=clockScene();
+  f.wifi=-1; f.layout(); f.flush(); f.tick(3);
+  assert.equal(f.badge().items.length,3);
+  const labels=['4G','5G'].map((text,i)=>{
+    const v=f.host.addSubview_(new Node('STUIStatusBarStringView',[30+i*25,5,18,13]));
+    v.label=text;return v;
+  });
+  f.layout();
+  assert.ok(labels.every(v=>!v.mask()));
+  assert.equal(f.badge().items.length,3);
+});
+test('Wi-Fi enabled but disconnected does not override the visible cellular label',()=>{
+  const f=mobileScene(), wifi=f.bar.currentData().wifiEntry();
+  f.wifi=0;
+  wifi.isConnected=()=>0;
+  f.layout();
+  assert.equal(parts(f).dot.hidden,true);
+  assert.equal(f.badge().items[3].label,'5G');
+  assert.ok(f.cell.mask());
+  wifi.isConnected=()=>1;
+  f.cell.hidden=true;
+  f.layout();
+  assert.equal(parts(f).dot.hidden,false);
+  assert.equal(f.cell.mask(),null);
+  assert.equal(f.badge().items[3].hidden,true);
 });

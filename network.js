@@ -6,6 +6,111 @@ const reservedText = /^(?:[\d\s:.,%+\-\/]+(?:\s*[AP]M)?|[2345]G.*|LTE.*|EDGE|GPR
 const offline = /^(?:SOS|Emergency|No SIM|No Service|Searching|Không|Đang tìm|Chỉ)/i;
 const sameFrame = (a,b) => Array.isArray(a) && Array.isArray(b) &&
   a.length === 4 && a.every((n,i) => Math.abs(n-b[i]) < 0.25);
+
+// Read the system's actual badge, never infer the radio type from Wi-Fi
+// being off. A cellular type glyph can be text or an image, depending on iOS.
+const typeGlyph = /^_?(?:STUI|UI)StatusBar(?:Cellular(?:Data)?Type|DataNetwork(?:Type)?|MobileDataType)(?:Item)?View$/;
+function radioText(value) {
+  const s = String(value || "").toUpperCase().replace(/[\s\u200b\u200e\u200f]/g,"");
+  return /^(?:[234]G\+?|5G(?:\+|UW|UC|UWB|E)?|LTE\+?|EDGE|GPRS)$/.test(s) ? s : "";
+}
+function radioContent(v, dedicated, depth=0) {
+  const text = radioText(read(v,"text")) || radioText(read(read(v,"attributedText"),"string")) ||
+    (dedicated && radioText(read(v,"accessibilityLabel")));
+  if (text) return {text};
+  if (!dedicated) return null;
+  const image = read(v,"image");
+  if (image) return {image};
+  if (depth < 2) for (const child of (read(v,"subviews") || []).slice(0,6)) {
+    if (child.isHidden() || child.alpha()<=0.02 || /Signal|Carrier|Service|Battery|Privacy|SOS/.test(className(child))) continue;
+    const result = radioContent(child,true,depth+1);
+    if (result) return result;
+  }
+  return null;
+}
+function cellularBadge(v,name) {
+  if (!status.test(name) || protectedIcon.test(name)) return null;
+  const dedicated = typeGlyph.test(name);
+  if (!dedicated && !/StatusBar(?:StringView|Label|ImageView)$/.test(name)) return null;
+  const content = radioContent(v,dedicated);
+  if (content) return {v,...content};
+  const text = /ImageView$/.test(name) && radioText(read(v,"accessibilityLabel"));
+  return text ? {v,text} : null;
+}
+
+// Preserve UIKit's hidden state. It can hide or recycle the label while
+// returning to Wi-Fi. Only remove a mask that this instance installed.
+function releaseBadge(rec) {
+  const old = rec.cover;
+  if (!old) return;
+  if (equal(read(old.layer,"mask"),old.mask)) old.layer.setMask_(null);
+  rec.cover = null;
+}
+function coverBadge(rec, item) {
+  if (rec.cover && (!item || !equal(rec.cover.v,item.v))) releaseBadge(rec);
+  if (!item) return;
+  const layer = item.v.layer(), current = read(layer,"mask");
+  if (current) {
+    if (rec.cover && equal(current,rec.cover.mask)) return;
+    throw Error("Existing cellular mask");
+  }
+  if (!rec.cover) {
+    const mask = cls("CALayer").layer();
+    mask.setFrame_(item.v.bounds());
+    mask.setBackgroundColor_(none.CGColor());
+    const registered = rec.masked || (rec.masked = []);
+    if (!contains(registered,layer)) {
+      whenGone(layer,"setMask:",0);
+      registered.push(layer);
+      if (registered.length>8) registered.shift();
+    }
+    rec.cover = {v:item.v,layer,mask};
+  }
+  layer.setMask_(rec.cover.mask);
+}
+function paintMobile(ui, item, d) {
+  const kind = !item ? null : item.text ? "text" : "image";
+  if (!kind) {
+    if (ui.mobile && !ui.mobile.isHidden()) ui.mobile.setHidden_(true);
+    return;
+  }
+  if (ui.mobile && kind!==ui.mobileKind) {
+    ui.mobile.removeFromSuperview();
+    ui.mobile = null;
+  }
+  if (!ui.mobile) {
+    const label = part(ui.root,cls(kind==="text" ? "UILabel" : "UIImageView"));
+    ui.mobile = label;
+    ui.mobileKind = kind;
+    if (kind==="text") {
+      label.setTextAlignment_(1);
+      label.setAdjustsFontSizeToFitWidth_(true);
+      label.setMinimumScaleFactor_(0.55);
+    } else label.setContentMode_(1);
+    ui.mobileSize = ui.mobileInk = ui.mobileValue = null;
+  }
+  const label = ui.mobile;
+  if (!equal(label.superview(),ui.root)) ui.root.addSubview_(label);
+  if (label.isHidden()) label.setHidden_(false);
+  const size = [d,prefs.digits,item.text?.length].join("/");
+  if (size!==ui.mobileSize) {
+    const center = prefs.digits ? .555 : .51;
+    label.setFrame_([d*.17,d*(center-.19),d*.66,d*.38]);
+    if (item.text) {
+      const ratio = item.text.length<=2 ? .308 : item.text.length===3 ? .255 : .225;
+      label.setFont_(cls("UIFont").systemFontOfSize_weight_(d*ratio,0.5));
+    }
+    ui.mobileSize = size;
+  }
+  if (item.text && ui.mobileValue!==item.text) label.setText_(item.text);
+  if (item.image && !equal(item.image,ui.mobileValue)) label.setImage_(item.image);
+  ui.mobileValue = item.text || item.image;
+  if (!equal(ui.mobileInk,ui.colors.ink)) {
+    if (item.text) label.setTextColor_(ui.colors.ink);
+    else label.setTintColor_(ui.colors.ink);
+    ui.mobileInk=ui.colors.ink;
+  }
+}
 function carrierInfo(bar) {
   if (!prefs.name && prefs.carrier === "Gốc") return null;
   const data = read(bar,"currentData") || read(bar,"currentAggregatedData");

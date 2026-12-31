@@ -1,8 +1,14 @@
-# T – DuoBar Tròn 2.3.0
+# T – DuoBar Tròn 2.3.1
 
 DuoBar Tròn dành cho iPhone SE 3. Vòng bên phải hiển thị pin và Wi-Fi. Bạn có thể thêm giờ bên dưới, đổi tên nhà mạng, di chuyển tên và vạch sóng SIM độc lập.
 
-![DuoBar 2.3.0 với giờ dưới vòng pin, mô phỏng ở bốn mức kích thước](preview.png)
+![DuoBar 2.3.1 mô phỏng chuyển từ Wi-Fi sang 5G ở mức 115%](preview.png)
+
+## Chuyển từ Wi-Fi sang 5G
+
+Khi tắt Wi-Fi, DuoBar đưa nhãn mạng di động mà iOS đang hiển thị vào giữa vòng, ngay chỗ biểu tượng Wi-Fi. Số pin nằm trên và giờ ở dưới. Không cần bật thêm tùy chọn. Vị trí tên nhà mạng và vạch sóng SIM vẫn theo cài đặt của bạn.
+
+Nếu iOS chưa hiện nhãn mạng mới, DuoBar giữ chỗ cho nhãn trong khoảng 1,5 giây. Khi không xác định được loại mạng, có nhiều nhãn cùng lúc hoặc có cảnh báo khẩn cấp, gói giữ các chỉ báo đó ở vị trí iOS và không tự đoán chữ 5G.
 
 ## Đồng hồ dưới vòng pin
 
@@ -12,7 +18,7 @@ Trong **T - DuoBar Tròn**, bật **Hiện giờ dưới vòng pin**. Công tắ
 
 ## Cập nhật qua jinsb
 
-Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.3.0**. Bật **Hiện giờ dưới vòng pin** và áp dụng **T - DuoBar Tròn** bằng **Insert**. Nếu vẫn thấy cài đặt cũ, đóng hẳn rồi mở lại jinsb. Gói dùng lại mã định danh và cài đặt cũ.
+Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.3.1**. Bật **Hiện giờ dưới vòng pin** nếu muốn, rồi áp dụng **T - DuoBar Tròn** bằng **Insert**. Nếu vẫn thấy cài đặt cũ, đóng hẳn rồi mở lại jinsb. Gói dùng lại mã định danh và cài đặt cũ.
 
 Nếu vẫn dùng **DuoBar Mini 2.0.0**, hãy tắt Mini trước khi cập nhật để trả lại vạch sóng SIM.
 
@@ -55,7 +61,7 @@ Gói quan sát sự kiện đóng và mở Trung tâm điều khiển nếu iOS 
 
 ## Hiển thị
 
-- **Có Wi-Fi** hiển thị số pin ở trên và Wi-Fi bên trong vòng. Mất Wi-Fi thì số pin tự chuyển vào giữa, vòng pin giữ nguyên vị trí và đường kính. Tắt **Hiện số phần trăm pin** để chỉ dùng cung pin.
+- **Có Wi-Fi hoặc nhãn mạng di động** thì số pin ở trên và chỉ báo mạng ở giữa. Khi không có chỉ báo mạng nào sau khoảng chờ chuyển mạng, số pin mới về giữa vòng. Tắt **Hiện số phần trăm pin** để chỉ dùng cung pin và chỉ báo mạng.
 - Màu vòng pin mặc định theo thanh trạng thái. Vòng chuyển xanh khi sạc, vàng khi tiết kiệm pin và đỏ ở mức 20% trở xuống.
 - **Lề phải** mặc định 6 pt. **Dịch dọc** dùng giá trị dương để nâng vòng lên. **Kích thước** mặc định 100%, đường kính tối đa 26 pt ở mức này. Với thanh cao 20 pt, vòng được giới hạn ở 19 pt để không tràn mép.
 - Nếu thiếu dữ liệu pin, gói giữ số đo gần nhất tối đa 15 giây rồi hiện dấu **–** nếu bật số phần trăm. Khi bên phải kín, gói thử một chỗ trống bên trái. Nếu cả hai bên đều kín, vòng tạm ẩn để tránh che chỉ báo khác. Các trường hợp này đều giữ pin và Wi-Fi gốc đã nhận diện ở trạng thái ẩn.

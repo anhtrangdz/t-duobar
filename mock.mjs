@@ -50,6 +50,11 @@ export class Node extends ObjectRef {
   setHidden_(yes) { this.hiddenWrites = (this.hiddenWrites || 0) + 1; this.hidden = !!yes; }
   isHidden() { return this.hidden; }
   layer() { return this; }
+  mask() { return this.cover || null; }
+  setMask_(v) { this.cover=v || null; }
+  setImage_(v) { this.imageValue=v; }
+  setContentMode_(mode) { this.mode=mode; }
+  setTintColor_(color) { this.tint=color; }
   addSublayer_(layer) { this.layers.push(layer); }
   setBorderWidth_(width) { this.border = width; }
   setBorderColor_(ink) { this.outline = ink; }
@@ -86,12 +91,15 @@ export function scene(conf = {}) {
   const alloc = name => ({ alloc: () => ({ initWithFrame_: frame => new Node(name, Array.from(frame)) }) });
   const api = {
     STUIStatusBar: {}, STUIStatusBarBatteryView: {}, STUIStatusBarWifiSignalView: {},
+    STUIStatusBarStringView:{}, _UIStatusBarStringView:{}, STUIStatusBarCellularTypeView:{},
+    _UIStatusBarCellularTypeView:{}, STUIStatusBarDataNetworkTypeView:{},
     SBHomeScreenViewController: {}, CSCoverSheetViewController: {},
     STUIStatusBarForegroundView:{}, SBControlCenterWindow:{},
     CCUIModularControlCenterOverlayViewController:{},
     SBBacklightController: Object.assign(new ObjectRef(), {sharedInstance:()=>backlight}),
     SBControlCenterController: Object.assign(new ObjectRef(), {sharedInstance:()=>control}),
-    UIView: alloc('UIView'), UILabel: alloc('UILabel'),
+    UIView: alloc('UIView'), UILabel: alloc('UILabel'), UIImageView: alloc('UIImageView'),
+    CALayer: {layer: () => new Node('CALayer',[0,0,0,0])},
     UIFont: {systemFontOfSize_weight_: (size, weight) => ({size, weight}),
       monospacedDigitSystemFontOfSize_weight_: (size,weight) => ({size,weight,tabular:true})},
     UIColor: { clearColor: () => new Ink(0,0,0,0), whiteColor: () => white, blackColor: () => black,
@@ -144,7 +152,7 @@ export function scene(conf = {}) {
       return true;
     },
     onPrefs: cb => { f.change = cb; }, onSwitch: cb => { f.toggle = cb; },
-    whenGone: (node, method, value) => f.saved.push(() => node.setHidden_(value)),
+    whenGone: (node, method, value) => f.saved.push(() => node[method.replaceAll(':','_')](value)),
     after: (dt, cb) => f.queue.push(() => { f.now += dt*1000; cb(); }),
     every: (dt, cb) => {
       f.interval = dt;
