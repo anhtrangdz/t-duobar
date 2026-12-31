@@ -1,4 +1,4 @@
-// T - DuoBar Mini 2.0.0 for jinsb. Independent rectangle design by anhtrangdz.
+// T - DuoBar Tròn 2.1.0 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
@@ -29,7 +29,7 @@ function settings() {
 let prefs = settings();
 
 // Data is local to each status bar. Missing connectivity never becomes a
-// placeholder signal. Neither radio strength nor a carrier name is read.
+// placeholder signal. The cellular display stays under system control.
 function sample(bar) {
   const data = read(bar, "currentData");
   let battery = read(data, "mainBatteryEntry"), wifi = read(data, "wifiEntry");
@@ -50,45 +50,43 @@ function sample(bar) {
 
 // All measurements are in status-bar points. Reserve room for unrelated
 // indicators first. Keep the right edge fixed when the Wi-Fi symbol vanishes.
-function layout(bounds, centerY, blocks, data, opt) {
+function layout(bounds, centerY, blocks, opt) {
   const [left, top, width, height] = bounds;
-  if (!bounds.every(Number.isFinite) || height < 14 || width < 40) return null;
-  const connected = data.wifi >= 0;
-  const base = connected && opt.digits ? 39 : opt.digits ? 27 : 25;
-  const scale = Math.min(opt.scale, (height - 1) / 18);
-  const w = snap(base * scale), h = snap(18 * scale);
-  const y = bound(snap(centerY - h / 2 - opt.y), top + 0.5, top + height - h - 0.5);
-  let right = left + width - opt.margin;
+  if (!bounds.every(Number.isFinite) || !Number.isFinite(centerY) || height < 16 || width < 40) return null;
+  const maxDiameter = Math.floor((height - 1) * 2) / 2;
+  const wanted = bound(snap(Math.min(26,maxDiameter) * opt.scale), 15, maxDiameter);
+  const right = left + width - 2, preferred = left + width - opt.margin;
   const limit = left + (width > 160 ? width * 0.55 : 1);
-  for (const [x, by, bw, bh] of blocks.slice().sort((a, b) => b[0] - a[0])) {
-    if (by >= y + h || by + bh <= y || x >= right + 2 || x + bw <= right - w - 2) continue;
-    right = x - 2;
+  // Allocate a gap on the right without moving any stock view. The normal
+  // place is to the right of the SIM; a narrower space can use a smaller dial.
+  const gaps = [];
+  let cursor = limit;
+  for (const [x, by, bw, bh] of blocks) {
+    if (by + bh <= top || by >= top + height || x + bw <= limit - 2 || x >= right + 2) continue;
+    if (x - 2 > cursor) gaps.push([cursor, x - 2]);
+    cursor = Math.max(cursor, x + bw + 2);
   }
-  const x = Math.floor((right - w) * 2) / 2;
-  if (x < limit) return null;
-  const body = w - snap(2.5 * scale);
-  const meterOnly = !connected && !opt.digits;
-  const thickness = meterOnly ? h - snap(7 * scale) : snap(1.6 * scale);
-  const pad = snap(3.5 * scale);
-  const track = [pad, meterOnly ? snap((h - thickness) / 2) : h - snap(4 * scale),
-    body - 2 * pad, thickness];
-  const labelX = connected ? snap(15 * scale) : 0;
-  return { frame: [x, y, w, h], scale, body, h, track, connected, digits: opt.digits,
-    label: [labelX, 0, body - labelX - (connected ? snap(1.5 * scale) : 0), h - snap(3 * scale)],
-    radioX: connected && opt.digits ? snap(9 * scale) : snap(body / 2),
-    radioY: snap(10.5 * scale) };
+  if (cursor < right) gaps.push([cursor, right]);
+  for (let i = gaps.length - 1; i >= 0; --i) {
+    const lo = Math.ceil(gaps[i][0] * 2) / 2, hi = Math.floor(gaps[i][1] * 2) / 2;
+    const d = Math.min(wanted, hi - lo);
+    if (d < Math.min(wanted, 17)) continue;
+    const x = bound(snap(preferred - d), lo, hi - d);
+    const y = bound(snap(centerY - d/2 - opt.y), top + 0.5, top + height - d - 0.5);
+    return [x, y, d, d];
+  }
+  return null;
 }
 
 function palette(tint, data, mode) {
   const ink = mode === "White" ? white : mode === "Black" ? black : (tint || white);
   const rgb = (r,g,b) => Paint.colorWithRed_green_blue_alpha_(r/255,g/255,b/255,1);
-  const charge = data.plugged ? rgb(45,201,100) : data.saving ? rgb(245,184,20) :
-    data.pct <= 20 ? rgb(248,67,63) : ink;
-  return { ink, charge, dim: ink.colorWithAlphaComponent_(0.27), edge: ink.colorWithAlphaComponent_(0.78) };
+  const charge = data.plugged ? rgb(71,219,147) : data.saving ? rgb(245,184,20) :
+    data.pct <= 20 ? rgb(255,105,97) : ink;
+  return { ink, charge, dim: ink.colorWithAlphaComponent_(0.28), track: ink.colorWithAlphaComponent_(0.24) };
 }
 
-// Reuse one body, two arcs, one dot and the numeric label for the life of
-// this bar. Changing battery capacity does not allocate new drawing paths.
+// The two battery strokes share one path. Only the Wi-Fi symbol has a dot.
 function part(parent, type = View) {
   const v = type.alloc().initWithFrame_([0, 0, 0, 0]);
   v.setUserInteractionEnabled_(false);
@@ -101,86 +99,91 @@ function createBadge() {
   const root = part(null);
   root.setTag_(mark);
   root.setHidden_(true);
-  whenGone(root, "setHidden:", 1);
-  const body = part(root), tip = part(root), track = part(body), level = part(body);
-  const text = part(body, cls("UILabel"));
-  text.setTextAlignment_(1);
-  text.setAdjustsFontSizeToFitWidth_(true);
-  text.setMinimumScaleFactor_(0.8);
-  const arcs = [0, 1].map(() => {
+  const layer = root.layer();
+  function stroke() {
     const arc = cls("CAShapeLayer").layer();
     arc.setFillColor_(none.CGColor());
     arc.setLineCap_("round");
-    body.layer().addSublayer_(arc);
+    layer.addSublayer_(arc);
     return arc;
-  });
-  return { root, body, tip, track, level, text, arcs, dot: part(body) };
+  }
+  const track = stroke(), level = stroke(), radio = [stroke(), stroke()];
+  const dot = part(root), label = part(root, cls("UILabel"));
+  label.setTextAlignment_(1);
+  label.setAdjustsFontSizeToFitWidth_(true);
+  label.setMinimumScaleFactor_(0.8);
+  whenGone(root, "setHidden:", 1);
+  return {root, track, level, radio, dot, label};
 }
-function roundBox(v, frame, radius) {
-  v.setFrame_(frame);
-  v.layer().setCornerRadius_(radius);
-}
-function shape(ui, box) {
-  const { scale: s, body: w, h, track, radioX: x, radioY: y } = box;
-  roundBox(ui.body, [0, 0, w, h], snap(5 * s));
-  ui.body.layer().setBorderWidth_(Math.max(0.75, s));
-  roundBox(ui.tip, [w + snap(0.75 * s), snap(h / 3), snap(1.5 * s), snap(h / 3)], 0.75 * s);
-  roundBox(ui.track, track, track[3] / 2);
-  ui.text.setFrame_(box.label);
-  ui.text.setHidden_(!box.digits);
-  ui.text.setFont_(cls("UIFont").systemFontOfSize_weight_(10.5 * s, 0.45));
-  const dot = 2.3 * s;
-  roundBox(ui.dot, [x - dot / 2, y - dot / 2, dot, dot], dot / 2);
-  ui.dot.setHidden_(!box.connected);
-  for (let i = 0; i < 2; i++) {
-    const arc = ui.arcs[i];
-    arc.setHidden_(!box.connected);
-    if (!box.connected) continue;
-    const path = cls("UIBezierPath").bezierPathWithArcCenter_radius_startAngle_endAngle_clockwise_(
-      [x, y], (i ? 7.1 : 4.0) * s, 1.26 * Math.PI, 1.74 * Math.PI, true);
-    arc.setPath_(path.CGPath());
-    arc.setLineWidth_(1.65 * s);
+
+function setArc(layers, shape, d) {
+  const path = cls("UIBezierPath").bezierPathWithArcCenter_radius_startAngle_endAngle_clockwise_(
+    [shape.x, shape.y], shape.r, shape.a, shape.b, true);
+  for (const layer of layers) {
+    layer.setFrame_([0, 0, d, d]);
+    layer.setLineWidth_(shape.line);
+    layer.setPath_(path.CGPath());
   }
 }
-function paint(ui, box, data, tint) {
-  const location = box.frame.join(",");
-  if (ui.location !== location) ui.root.setFrame_(box.frame);
-  const size = [box.scale, box.connected, box.digits].join("/");
-  const value = [size, data.pct, data.wifi, data.saving, data.plugged, prefs.color].join("/");
-  if (ui.size !== size) shape(ui, box);
-  if (ui.value !== value || !equal(ui.tint, tint)) {
+
+function paint(ui, frame, data, tint) {
+  const d = frame[2], online = data.wifi >= 0;
+  const size = [d, prefs.digits, online, prefs.digits && data.pct === 100].join("/");
+  const location = frame.join(",");
+  if (ui.location !== location) ui.root.setFrame_(frame);
+  if (size !== ui.size) {
+    const g = dial(d, prefs.digits, online, data.pct === 100);
+    setArc([ui.track,ui.level], g.ring, d);
+    ui.label.setFrame_(g.label);
+    ui.label.setHidden_(!prefs.digits);
+    ui.label.setFont_(cls("UIFont").systemFontOfSize_weight_(g.font, 0.45));
+    ui.dot.setFrame_(g.dot);
+    ui.dot.layer().setCornerRadius_(g.dot[2]/2);
+    ui.dot.setHidden_(!online);
+    for (let i = 0; i < 2; i++) {
+      ui.radio[i].setHidden_(!online);
+      if (online) setArc([ui.radio[i]], g.arcs[i], d);
+    }
+  }
+  if (ui.pct !== data.pct) {
+    ui.level.setStrokeEnd_(data.pct / 100);
+    ui.level.setHidden_(data.pct === 0);
+    ui.label.setText_(String(data.pct));
+  }
+  const colorKey = [data.saving, data.plugged, data.pct <= 20, prefs.color].join("/");
+  const recolor = ui.colorKey !== colorKey || !equal(ui.tint, tint);
+  if (recolor) {
     const c = palette(tint, data, prefs.color);
-    ui.body.layer().setBorderColor_(c.edge.CGColor());
-    ui.tip.setBackgroundColor_(c.edge);
-    ui.track.setBackgroundColor_(c.dim);
-    ui.level.setBackgroundColor_(c.charge);
-    const [x,y,w,h] = box.track;
-    const fill = data.pct ? Math.max(0.5, snap(w * data.pct / 100)) : 0;
-    roundBox(ui.level, [x,y,fill,h], Math.min(h, fill) / 2);
-    ui.level.setHidden_(fill === 0);
-    ui.text.setText_(String(data.pct));
-    ui.text.setTextColor_(c.ink);
+    ui.track.setStrokeColor_(c.track.CGColor());
+    ui.level.setStrokeColor_(c.charge.CGColor());
+    ui.label.setTextColor_(c.ink);
     ui.dot.setBackgroundColor_(c.ink);
-    ui.arcs.forEach((arc, i) => arc.setStrokeColor_((data.wifi > i ? c.ink : c.dim).CGColor()));
-    ui.value = value;
-    ui.tint = tint;
+    ui.colors = c;
+  }
+  if (recolor || data.wifi !== ui.wifi) {
+    const c = ui.colors;
+    ui.radio.forEach((arc, i) => arc.setStrokeColor_((data.wifi > i ? c.ink : c.dim).CGColor()));
   }
   ui.location = location;
   ui.size = size;
+  ui.pct = data.pct;
+  ui.wifi = data.wifi;
+  ui.colorKey = colorKey;
+  ui.tint = tint;
 }
 
 const status = /^_?(?:STUI|UI)StatusBar/;
 const protectedIcon = /Privacy|Recording|Microphone|Camera|Airplane|Location|VPN|Hotspot|Bluetooth|Satellite|SOS|Time|Focus|Alarm/i;
-const serviceText = /^(?:2G|3G|4G|5G(?:\s?(?:UC|UW|\+))?|LTE\+?|EDGE|GPRS)$/i;
+// SIM bars, service indicators and system labels are occupied space only.
+// Never give these views to replace(), even on the no-data fallback path.
+const networkIcon = /Cellular|MobileSignal|RadioSignal|StatusBarSignalView|DataNetwork|Carrier|ServiceName|DualSIM|MobileData/i;
 function identify(name, v) {
-  if (!status.test(name) || protectedIcon.test(name)) return "";
+  if (!status.test(name) || protectedIcon.test(name) || networkIcon.test(name)) return "";
   if (/Battery/i.test(name) && !/Accessory|Bluetooth|Headphone/i.test(name)) return "battery";
   if (/WiFi/i.test(name)) return "wifi";
-  if (/Cellular|MobileSignal|RadioSignal|StatusBarSignalView|DataNetworkItemView/i.test(name)) return "sim";
   if (/String|Label/.test(name)) {
     const label = String(read(v, "text") || "").trim();
     if (/^\d{1,3}\s?%$/.test(label)) return "percent";
-    if (serviceText.test(label)) return "sim";
   }
   return "";
 }
@@ -204,20 +207,20 @@ function inspect(rec) {
       }
       if (v.isHidden() ? !contains(owned, v) : v.alpha() <= 0.02) continue;
       const kind = identify(name, v);
+      if (!color && (kind || networkIcon.test(name))) {
+        const ink = read(v, "activeColor");
+        if (ink && ink.respondsToSelector_("colorWithAlphaComponent:")) color = ink;
+      }
       if (kind) {
-        hits.push({view:v, kind});
+        hits.push(v);
         if (kind === "battery") {
           const screen = v.convertRect_toView_(v.bounds(), host);
           if (screen[2] > 4 && screen[3] > 3 && (!anchor || screen[2] > anchor[2])) anchor = screen;
         }
-        if (!color && kind !== "sim") {
-          const ink = read(v, "activeColor");
-          if (ink && ink.respondsToSelector_("colorWithAlphaComponent:")) color = ink;
-        }
         continue;
       }
       if (!labelColor && /String|Label/.test(name)) labelColor = read(v, "textColor");
-      if (protectedIcon.test(name) || /String|Label|ImageView|Glyph/.test(name)) {
+      if (protectedIcon.test(name) || networkIcon.test(name) || /String|Label|ImageView|Glyph/.test(name)) {
         const screen = v.convertRect_toView_(v.bounds(), host);
         const [x,,w,h] = screen;
         if (w > 0 && h > 0 && w < bounds[2] * 0.42 && x + w > bounds[0] + bounds[2] / 2)
@@ -228,6 +231,7 @@ function inspect(rec) {
     }
   }
   visit(host, 0);
+  blocks.sort((a,b) => a[0]-b[0]);
   return { bounds, hits, blocks, anchor, tint: color || labelColor || white };
 }
 
@@ -241,40 +245,53 @@ function restore(rec, detach) {
   for (const v of rec.owned) { try { v.setHidden_(false); } catch (_) {} }
   rec.owned = [];
 }
-function replace(rec, hits, full) {
-  const targets = hits.filter(h => full || h.kind === "sim").map(h => h.view);
+function replace(rec, targets) {
   for (const v of rec.owned) if (!contains(targets, v)) v.setHidden_(false);
   rec.owned = rec.owned.filter(v => contains(targets, v));
   for (const v of targets) {
     if (!contains(rec.owned, v)) {
-      whenGone(v, "setHidden:", 0);
+      if (!contains(rec.registered, v)) {
+        whenGone(v, "setHidden:", 0);
+        rec.registered.push(v);
+      }
       rec.owned.push(v);
     }
     if (!v.isHidden()) v.setHidden_(true);
   }
 }
-function render(rec, scan) {
-  if (scan || !rec.info) rec.info = inspect(rec);
-  const info = rec.info, data = sample(rec.bar);
-  const box = data && info.anchor && layout(info.bounds, info.anchor[1] + info.anchor[3]/2, info.blocks, data, prefs);
+function render(rec, scan, edit) {
+  // A slider drag does not need another round trip for battery/network data.
+  const data = edit ? rec.data : sample(rec.bar);
+  if (!rec.info || !!rec.data !== !!data ||
+      (data && rec.data && (data.wifi >= 0) !== (rec.data.wifi >= 0))) scan = true;
+  if (scan) {
+    rec.info = inspect(rec);
+    rec.registered = rec.registered.filter(v => contains(rec.info.hits, v));
+  }
+  rec.data = data;
+  const info = rec.info;
+  const box = data && info.anchor && layout(info.bounds, info.anchor[1] + info.anchor[3]/2, info.blocks, prefs);
   if (!box) {
     if (rec.ui && !rec.ui.root.isHidden()) rec.ui.root.setHidden_(true);
-    replace(rec, info.hits, false);
+    if (rec.owned.length) replace(rec, []);
     return;
   }
   const ui = rec.ui || (rec.ui = createBadge());
   paint(ui, box, data, info.tint);
   if (!equal(ui.root.superview(), rec.host)) rec.host.addSubview_(ui.root);
-  replace(rec, info.hits, true);
+  if (scan || !rec.owned.length) replace(rec, info.hits);
+  else if (!edit) for (const v of rec.owned) {
+    if (!v.isHidden()) v.setHidden_(true);
+  }
   if (ui.root.isHidden()) ui.root.setHidden_(false);
 }
-function update(rec, scan) {
-  try { render(rec, scan); }
+function update(rec, scan, edit = false) {
+  try { render(rec, scan, edit); }
   catch (error) {
     restore(rec, false);
     rec.info = null;
     const msg = String(error).slice(0, 120);
-    if (msg !== lastError) log("[DuoBar Mini] " + msg);
+    if (msg !== lastError) log("[DuoBar Tròn] " + msg);
     lastError = msg;
   }
 }
@@ -282,10 +299,11 @@ function syncBar(bar) {
   const host = read(bar, "foregroundView") || bar;
   let rec = bars.find(item => equal(item.bar, bar));
   if (!rec) {
-    rec = { bar, host, owned: [] };
+    rec = { bar, host, owned: [], registered: [] };
     bars.push(rec);
   } else if (!equal(host, rec.host)) {
     restore(rec, true);
+    rec.registered = [];
     rec.host = host;
   }
   update(rec, true);
@@ -304,10 +322,10 @@ function refresh() {
     for (const bar of live) syncBar(bar);
   } finally { busy = false; }
 }
-function repaint() {
+function repaint(edit = false) {
   if (!running || busy) return;
   busy = true;
-  try { for (const rec of bars) update(rec, false); }
+  try { for (const rec of bars) update(rec, false, edit); }
   finally { busy = false; }
 }
 function schedule(bar) {
@@ -334,7 +352,7 @@ try {
     return result;
   }) !== false;
 } catch (_) {}
-onPrefs(() => { prefs = settings(); repaint(); });
+onPrefs(() => { prefs = settings(); repaint(true); });
 onSwitch(on => { running = !!on; pending = null; refresh(); });
 every(4, () => {
   if (!running || pending || busy) return;

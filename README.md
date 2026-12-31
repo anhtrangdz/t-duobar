@@ -1,12 +1,12 @@
-# T – DuoBar Mini 2.0.0
+# T – DuoBar Tròn 2.1.0
 
-Chỉ báo Wi-Fi và pin dạng chữ nhật bo góc cho thanh trạng thái iPhone SE 3. Wi-Fi ở bên trái, phần trăm pin ở bên phải, vạch mảnh phía dưới cho biết mức pin. Mini không vẽ các chấm sóng SIM của bản tròn.
+DuoBar Tròn đưa bố cục pin và Wi-Fi của bản 1.9.1 trở lại trên iPhone SE 3. Vòng pin khép qua đáy, không còn bốn chấm sóng SIM. iOS vẫn hiển thị vạch sóng di động tại vị trí gốc.
 
-![Bản mô phỏng DuoBar Mini ở các mức pin, Wi-Fi và kích thước khác nhau](preview.png)
+![Thiết kế vòng pin và Wi-Fi](design.png)
 
 ## Cập nhật qua jinsb
 
-Đã dùng nguồn T – DuoBar thì tắt gói cũ, làm mới **Sources**, chọn **Update** lên **2.0.0**, đóng hẳn và mở lại jinsb rồi bật **T – DuoBar Mini**. Gói dùng lại mã định danh của bản 1.9.1. Chỉ bật một gói chỉnh cụm Wi-Fi và pin cùng lúc.
+**Tắt DuoBar Mini 2.0.0 trước khi cập nhật** để gói cũ trả lại vạch sóng SIM. Vào **Sources**, làm mới nguồn **T - DuoBar SE 3**, chọn **Update** lên **2.1.0**, rồi đóng hẳn và mở lại jinsb. Bật **T - DuoBar Tròn**. Gói này dùng lại mã định danh của bản 1.9.1 và 2.0.0, không cần cài thêm bản khác.
 
 Nếu cài mới, vào **Sources → +** và dán đường dẫn sau.
 
@@ -14,26 +14,30 @@ Nếu cài mới, vào **Sources → +** và dán đường dẫn sau.
 https://raw.githubusercontent.com/anhtrangdz/t-duobar/main/repo.json
 ```
 
-## Bố cục
+## Hiển thị
 
-- Ở tỷ lệ 100%, khung rộng 39 pt và cao 18 pt. Khi không có Wi-Fi, khung thu về 27 pt và giữ nguyên mép phải. Tắt số phần trăm thì còn vạch pin cùng biểu tượng Wi-Fi khi có kết nối.
-- Vạch pin chuyển xanh lá khi sạc, vàng khi tiết kiệm pin, đỏ khi còn 20% trở xuống. Màu **Adaptive** theo màu thanh trạng thái. Có thể chọn **White** hoặc **Black**.
-- **Lề phải** thay cho thanh dịch ngang cũ. Bắt đầu ở 6 pt, giảm xuống 2 pt để sát mép hơn. Bản này bỏ qua giá trị dịch ngang +140 hoặc +150 đã lưu. Có thể chỉnh **Dịch dọc** và **Kích thước**. Khung tự giới hạn theo chiều cao thực của thanh trạng thái.
-- Mini chỉ thay đổi hiển thị. Dữ liệu di động và cuộc gọi vẫn hoạt động theo cài đặt máy. Gói chừa chỗ cho các biểu tượng hệ thống nhận diện được, bao gồm VPN và chỉ báo riêng tư. Khi thiếu dữ liệu pin hoặc không đủ chỗ, gói giữ lại pin và Wi-Fi của iOS.
+- **Có Wi-Fi** hiển thị số pin ở trên và Wi-Fi bên trong vòng. Mất Wi-Fi thì số pin tự chuyển vào giữa, vòng pin giữ nguyên vị trí và đường kính. Tắt **Hiện số phần trăm pin** để chỉ dùng cung pin.
+- Màu vòng pin mặc định theo thanh trạng thái. Vòng chuyển xanh khi sạc, vàng khi tiết kiệm pin và đỏ ở mức 20% trở xuống.
+- **Lề phải** mặc định 6 pt. **Dịch dọc** dùng giá trị dương để nâng vòng lên. **Kích thước** mặc định 100%, đường kính tối đa 26 pt ở mức này. Với thanh cao 20 pt, vòng được giới hạn ở 19 pt để không tràn mép.
+- Gói chừa chỗ cho vạch sóng SIM và các chỉ báo hệ thống nhận diện được. Khi không có đủ chỗ hoặc thiếu dữ liệu pin, gói trả lại pin và Wi-Fi của iOS. Biểu tượng mạng do iOS quản lý, bao gồm khi dùng hai SIM, 4G/5G hoặc chế độ máy bay.
 
-## Kiểm tra và giới hạn
+![Mô phỏng từ gói ở nhiều kích thước](preview.png)
 
-Bản này đã được thử bằng mô hình JavaScript trên gói đã đóng gói. Ảnh phía trên là mô phỏng. Chưa xác nhận trực tiếp trên iPhone SE 3 với iOS 27.0.1. Nếu thanh trạng thái còn biểu tượng trùng, kiểm tra xem DuoBar cũ đã tắt chưa. Tắt gói để trả lại các chỉ báo hệ thống.
+## Hiệu năng và kiểm tra
 
-Dùng Node.js 22 để dựng gói và chạy các bài kiểm tra ngoại tuyến.
+Gói dùng lại các lớp đã tạo và đổi độ dài cung pin theo dung lượng. Nhiều lần cập nhật bố cục liên tiếp được gom lại. Khi kéo thanh chỉnh, gói dùng lại dữ liệu đã có. Nếu không nhận được sự kiện bố cục, gói kiểm tra định kỳ để phục hồi hiển thị.
+
+Bản này đã được kiểm tra ngoại tuyến bằng mô hình JavaScript. Các ảnh là mô phỏng. Chưa đo độ mượt hoặc kiểm thử trực tiếp trên SE 3 với iOS 27.0.1. Nếu mất vạch sóng sau khi nâng cấp từ Mini, tắt các gói DuoBar cũ và khởi động lại jinsb. Gói mới không ép hiện biểu tượng mà iOS đang ẩn.
+
+Dùng Node.js 22 để dựng gói và kiểm tra.
 
 ```sh
 node build.mjs
 node --test test.mjs
 ```
 
-Tùy chọn tạo lại ảnh với `node preview.mjs` khi có Playwright và Chromium. Biến `CHROME_PATH` cho phép chỉ định trình duyệt. Ảnh dùng tọa độ, màu và trạng thái mà gói gửi đến mô hình giao diện.
+Có thể dựng lại ảnh bằng `node design.mjs` và `node preview.mjs` với Playwright và Chrome. Đặt `CHROME_PATH` nếu trình duyệt nằm ở vị trí khác. `dial.js` mô tả hình học dùng chung. `preview.mjs` dùng mô hình giao diện chạy mã từ gói đã đóng gói. Vạch sóng SIM vẽ trong ảnh chỉ dùng để minh họa vị trí.
 
 ## Ghi công
 
-[DuoBar](https://github.com/34306/DuoBar) và [jinsb](https://github.com/34306/jinsb) do Huy Nguyễn (34306) phát triển. [Bản chuyển DuoBar sang jinsb](https://github.com/Mr-P0tat00/jinsb-duobar) do Mr. Potato (Mr-P0tat00) công bố. Mini 2.0.0 là bản giao diện độc lập của anhtrangdz với mã hiển thị mới, tiếp nối nguồn T – DuoBar cho SE 3. Không phải bản phát hành chính thức của các tác giả gốc.
+[DuoBar](https://github.com/34306/DuoBar) và [jinsb](https://github.com/34306/jinsb) do Huy Nguyễn (34306) phát triển. [Bản chuyển DuoBar sang jinsb](https://github.com/Mr-P0tat00/jinsb-duobar) do Mr. Potato (Mr-P0tat00) công bố. Bản 2.1.0 do anhtrangdz tùy biến cho iPhone SE 3, tham khảo thiết kế hình tròn của các tác giả và viết lại phần hiển thị trên nền mã của bản Mini. Đây là bản tùy biến độc lập.

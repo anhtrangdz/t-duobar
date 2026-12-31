@@ -9,21 +9,26 @@ function draw(v) {
   if (v.path) {
     const {x,y,r,a,b} = v.path;
     const point = angle => [x + r*Math.cos(angle), y + r*Math.sin(angle)].join(' ');
-    return `<path d="M${point(a)} A${r},${r} 0 0 1 ${point(b)}" stroke="${v.stroke}" stroke-linecap="${v.cap}" stroke-width="${v.strokeWidth}" fill="none"/>`;
+    const end = a+(b-a)*(v.end ?? 1);
+    return `<path d="M${point(a)} A${r},${r} 0 0 1 ${point((a+end)/2)} A${r},${r} 0 0 1 ${point(end)}" stroke="${v.stroke}" stroke-linecap="${v.cap}" stroke-width="${v.strokeWidth}" fill="none"/>`;
   }
   const [x,y,w,h] = v.rect;
   const s = v.border || 0;
   const round = Math.max(0, (v.round || 0) - s / 2);
   const rect = `<rect x="${s/2}" y="${s/2}" width="${w-s}" height="${h-s}" rx="${round}" fill="${v.fill}" stroke="${v.outline || 'none'}" stroke-width="${s}"/>`;
   const label = v.label ? `<text x="${w/2}" y="${h/2 + 0.358*v.font.size}" font-size="${v.font.size}" font-weight="700" text-anchor="middle" fill="${v.ink}">${v.label}</text>` : '';
-  return `<g transform="translate(${x} ${y})">${rect}${label}${v.items.map(draw).join('')}${v.layers.map(draw).join('')}</g>`;
+  return `<g transform="translate(${x} ${y})">${rect}${v.layers.map(draw).join('')}${label}${v.items.map(draw).join('')}</g>`;
 }
 function badge(options, zoom, inBar = false) {
-  const v = scene(options).badge();
+  const f = scene(options);
+  const v = f.badge();
   const [, , width, height] = v.rect;
   const w = inBar ? 375 : width, h = inBar ? options.height : height;
   if (!inBar) v.rect = [0,0,width,height];
-  const time = inBar ? `<text x="10" y="15" font-size="13" font-weight="700" fill="white">9:41</text>` : '';
+  const [sx,sy] = f.signal.rect;
+  const cells = f.signal.hidden ? '' : [4,6.5,9,11.5].map((n,i) =>
+    `<rect x="${sx+4.3*i}" y="${sy+12-n}" width="3.2" height="${n}" rx="1" fill="white"/>`).join('');
+  const time = inBar ? `<text x="${h===20?174:10}" y="${h/2+5}" font-size="13" font-weight="700" fill="white">9:41</text>${cells}` : '';
   return `<svg viewBox="0 0 ${w} ${h}" width="${w*zoom}" height="${h*zoom}">${time}${draw(v)}</svg>`;
 }
 const shots = [
@@ -32,8 +37,10 @@ const shots = [
   ['Pin yếu', {percent:9,wifi:1}],
   ['Tắt Wi-Fi', {wifi:-1,percent:62}]
 ];
-const tiles = shots.map(([name,data],i) => `<section class="${i === 1 ? 'light' : ''}"><div>${badge({data, prefs:{ colorMode:i === 1 ? 'Black' : 'White' }},4.5)}</div>${name}</section>`).join('');
-const strips = [80,100,115].map(scale => `<article><b>${scale}%</b><div>${badge({height:24,prefs:{scale,offsetY:-2}},2,true)}</div></article>`).join('');
+const tiles = shots.map(([name,data],i) => `<section class="${i === 1 ? 'light' : ''}"><div>${badge({data,height:32,prefs:{ colorMode:i === 1 ? 'Black' : 'White' }},4)}</div>${name}</section>`).join('');
+const strips = [80,100,115].map(scale => `<article><b>${scale}%</b><div>${badge({height:32,prefs:{scale},
+  prepare(f){f.battery.rect = [342,10,26,12];f.signal.rect=[313,10,17,12];}},2,true)}</div></article>`).join('');
+const classic = badge({height:20,prepare(f){f.signal.rect=[7,4,17,12];}},2,true);
 const doc = `<!doctype html><html lang="vi"><meta charset="UTF-8"><style>
 *{box-sizing:border-box} body{color:#112343;background:#f4f6fa;font-family:'Segoe UI',Arial,sans-serif;margin:0;width:1000px;padding:36px 42px 38px}
 header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:26px}h1{font-size:36px;letter-spacing:-1.3px;margin:0}
@@ -42,9 +49,10 @@ section div{height:108px;display:grid;place-items:center;margin-bottom:6px}secti
 svg{font-family:Arial,sans-serif;display:block}article{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
 article div{padding:7px 16px;border-radius:14px;background:linear-gradient(112deg,#182539,#254967 54%,#24516a)}article b{font-size:18px;font-weight:600;color:#405575}
 h2{font-size:18px;font-weight:600;margin:29px 0 15px}footer{font-size:14px;margin-top:21px;color:#53637f}</style>
-<header><h1>DuoBar Mini</h1><span>iPhone SE 3 &nbsp; / &nbsp; 2.0.0</span></header><main>${tiles}</main>
-<h2>Tỷ lệ trên thanh trạng thái rộng 375 pt</h2>${strips}
-<footer>Mô phỏng bố cục từ gói jinsb. Phông chữ và màu thực tế có thể khác trên iPhone.</footer></html>`;
+<header><h1>DuoBar Tròn</h1><span>iPhone SE 3 &nbsp; / &nbsp; 2.1.0</span></header><main>${tiles}</main>
+<h2>Thanh trạng thái 375 × 32 pt</h2>${strips}
+<h2>Bố cục cổ điển 375 × 20 pt</h2><article><b>100%</b><div>${classic}</div></article>
+<footer>Mô phỏng từ gói jinsb. Vạch sóng SIM do iOS hiển thị, vị trí thực tế có thể khác.</footer></html>`;
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const browser = await chromium.launch({headless:true, executablePath: existsSync(chrome) ? chrome : undefined});
 try {

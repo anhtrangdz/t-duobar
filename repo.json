@@ -3,14 +3,14 @@
   "packages": [
     {
       "id": "com.34306.duobar",
-      "name": "T - DuoBar Mini",
-      "version": "2.0.0",
+      "name": "T - DuoBar Tròn",
+      "version": "2.1.0",
       "author": "anhtrangdz · DuoBar by Huy Nguyễn (34306) · jinsb port by Mr. Potato (Mr-P0tat00)",
-      "description": "Chỉ Wi-Fi và pin trong một khung chữ nhật nhỏ bo góc. Khi mất Wi-Fi chỉ còn pin. Bản Mini độc lập dành cho SE 3, tiếp nối nguồn T - DuoBar 1.9.1.",
+      "description": "Vòng pin và Wi-Fi theo mẫu DuoBar 1.9.1, bỏ bốn chấm SIM trong vòng. Giữ nguyên vạch sóng di động của iOS. Tùy biến cho iPhone SE 3.",
       "section": "Status Bar",
       "only": "bar",
-      "file": "packages/com.34306.duobar-2.0.0.json",
-      "sha256": "59bfc65c899a041f569af52e5a252cc7647fd0bd1bd458727554df1b54549b26"
+      "file": "packages/com.34306.duobar-2.1.0.json",
+      "sha256": "b3e68ef3f3e18d77b15c73e49944f2413bdf46e8f1ab4f5d0ea757017a2ef1fa"
     }
   ]
 }

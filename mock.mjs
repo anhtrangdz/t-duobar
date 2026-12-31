@@ -39,7 +39,7 @@ export class Node extends ObjectRef {
     this.parent = null;
   }
   setFrame_(rect) { this.writes++; this.rect = Array.from(rect); }
-  setHidden_(yes) { this.hidden = !!yes; }
+  setHidden_(yes) { this.hiddenWrites = (this.hiddenWrites || 0) + 1; this.hidden = !!yes; }
   isHidden() { return this.hidden; }
   layer() { return this; }
   addSublayer_(layer) { this.layers.push(layer); }
@@ -54,6 +54,7 @@ export class Node extends ObjectRef {
   setFillColor_(color) { this.fill = color; }
   setLineCap_(type) { this.cap = type; }
   setStrokeColor_(color) { this.stroke = color; }
+  setStrokeEnd_(value) { this.end = value; this.endWrites = (this.endWrites || 0) + 1; }
   setFont_(font) { this.font = font; }
   setText_(str) { this.label = str; }
   text() { return this.label; }
