@@ -1,6 +1,8 @@
-# T – DuoBar Tròn 2.3.3
+# T – DuoBar Tròn 2.4.0
 
 DuoBar Tròn dành cho iPhone SE 3. Vòng bên phải hiển thị pin và Wi-Fi. Bạn có thể thêm giờ bên dưới, đổi tên nhà mạng, di chuyển tên và vạch sóng SIM độc lập.
+
+Bản 2.4.0 chỉnh lại vị trí vòng pin, tên nhà mạng và vạch sóng ngay sau khi iOS bố trí lại lớp chứa chúng trong lúc vuốt Trung tâm điều khiển. Khi các vị trí đã đúng, gói giữ nguyên bố cục.
 
 ## Nhận mạng từ iPhone khác ở bản 2.3.3
 
@@ -30,7 +32,7 @@ Trong **T - DuoBar Tròn**, bật **Hiện giờ dưới vòng pin**. Công tắ
 
 ## Cập nhật qua jinsb
 
-Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.3.3**. Bật **Hiện giờ dưới vòng pin** nếu muốn, rồi áp dụng **T - DuoBar Tròn** bằng **Insert**. Nếu vẫn thấy cài đặt cũ, đóng hẳn rồi mở lại jinsb. Gói dùng lại mã định danh và cài đặt cũ.
+Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.4.0**. Bật **Hiện giờ dưới vòng pin** nếu muốn, rồi áp dụng **T - DuoBar Tròn** bằng **Insert**. Nếu vẫn thấy cài đặt cũ, đóng hẳn rồi mở lại jinsb. Gói dùng lại mã định danh và cài đặt cũ.
 
 Nếu vẫn dùng **DuoBar Mini 2.0.0**, hãy tắt Mini trước khi cập nhật để trả lại vạch sóng SIM.
 

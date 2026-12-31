@@ -230,6 +230,7 @@ function moveSignal(rec, item, box) {
   if (!sameFrame(frame,move.applied) || !equal(move.parent,parent)) move.base = frame.slice();
   move.parent = parent;
   move.applied = next;
+  move.hostBox = box;
   move.live = true;
   if (!sameFrame(frame,next)) v.setFrame_(next);
   return true;
@@ -292,6 +293,7 @@ function placeNetwork(rec, info, center, occupied, targets) {
       const box = networkSlot(bounds,occupied,side,rec.textWidth,height,
         Math.min(rec.textWidth,Math.max(14,prefs.font+2)),center,origin);
       if (box) {
+        rec.labelFrame=box;
         if (!sameFrame(read(label,"frame"),box)) label.setFrame_(box);
         if (!equal(label.superview(),rec.host)) rec.host.addSubview_(label);
         if (label.isHidden()) label.setHidden_(false);

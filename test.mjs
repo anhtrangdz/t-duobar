@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.3.3');
+  assert.equal(entry.version, '2.4.0');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -923,6 +923,25 @@ function staleSwap(f, oldState) {
   f.signal.rect=[289,4,17,12];
   return old;
 }
+test('interactive Control Center foreground layout restores dial, alias and nested signal before returning',()=>{
+  const f=activeDial(),group=f.host.addSubview_(new Node('UIView',[20,0,340,20]));
+  group.addSubview_(f.signal);f.signal.rect=[269,4,17,12];f.layout();f.flush();
+  const left=f.root.frame(),alias=f.alias.frame(),before=f.count;
+  const sig=Array.from(f.signal.convertRect_toView_(f.signal.bounds(),f.host));
+  let calls=0;
+  for(let i=0;i<40;i++){
+    f.fire(f.host,'layoutSubviews',null,()=>{
+      calls++;group.rect[0]=i%2?12:24;
+      f.signal.rect=[270,4,17,12];f.root.rect=[300,1,15,15];f.alias.rect=[70,1,20,12];
+    });
+    assert.deepEqual(f.root.frame(),left);
+    assert.deepEqual(f.alias.frame(),alias);
+    assert.deepEqual(f.signal.convertRect_toView_(f.signal.bounds(),f.host),sig);
+  }
+  const reads=f.host.reads;
+  for(let i=0;i<60;i++)f.fire(f.host,'layoutSubviews');
+  assert.equal(f.host.reads,reads);assert.equal(calls,40);assert.equal(f.count,before);
+});
 for(const state of ['detached','hidden','transparent']){
   test('recover the visible foreground after Control Center with a '+state+' foreground getter',()=>{
     const f=activeDial(),old=staleSwap(f,state);
@@ -932,6 +951,20 @@ for(const state of ['detached','hidden','transparent']){
     assert.equal(f.paths,3);
   });
 }
+test('Control Center cancellation ends the position interpolation only on the custom views',()=>{
+  const f=activeDial(),cc=new Node('CCUIModularControlCenterOverlayViewController');
+  for(const selector of ['viewWillAppear:','viewWillDisappear:']){
+    f.fire(cc,selector,true);
+    for(const view of [f.root,f.alias,f.signal]){
+      view.anims={position:true,opacity:true};
+      view.animationForKey_=k=>view.anims[k];
+      view.removeAnimationForKey_=k=>delete view.anims[k];
+    }
+    f.fire(f.host,'layoutSubviews');intact(f);
+    assert.deepEqual(f.root.anims,{opacity:true});assert.deepEqual(f.alias.anims,{opacity:true});
+    assert.deepEqual(f.signal.anims,{position:true,opacity:true});
+  }
+});
 test('a fresh foreground wins while the old getter is still visible through the fade',()=>{
   const f=activeDial(),old=staleSwap(f,'visible');
   f.fire(f.host,'didMoveToWindow');intact(f);

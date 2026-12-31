@@ -1,4 +1,4 @@
-// T - DuoBar Tròn 2.3.3 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.4.0 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
@@ -272,6 +272,7 @@ function paint(ui, frame, data, tint, clock, mobile, hold) {
     ui.radio.forEach((arc, i) => arc.setStrokeColor_((data.wifi > i ? c.ink : c.dim).CGColor()));
   }
   ui.location = location;
+  ui.faceFrame = frame;
   ui.size = size;
   ui.pct = data.pct;
   ui.wifi = data.wifi;
@@ -745,8 +746,11 @@ function changed(bar,hint) {
   checkLater(bar, false);
 }
 
+let controlTransitionUntil=-Infinity;
 function transition(reason) {
   if (!running) return;
+  if(reason==="control-center" || reason==="control-window" || reason==="control-state")
+    controlTransitionUntil=Date.now()+1000;
   if (busy) { checkLater(null,true); return; }
   if (prefs.debug) log("[DuoBar Tròn] screen change " + reason);
   refresh();
@@ -821,7 +825,52 @@ for (const name of ["STUIStatusBarBatteryView","STUIStatusBarWifiSignalView"]) {
     try { v.setHidden_(true); } finally { busy = false; }
   });
 }
+// UIKit may lay out only the foreground during an interactive dismissal.
+// The parent bar's layout hook then never fires. Reconcile known geometry
+// immediately after UIKit finishes, while leaving the window transition alone.
+function foregroundLayout(host) {
+  const rec=bars.find(item=>equal(item.host,host));
+  if (!rec?.ready || !rec.ui || !equal(rec.ui.root.superview(),host)) {
+    glyphAttached(host);
+    return;
+  }
+  if (host.isHidden() || !host.window()) return;
+  busy = true;
+  try { restoreForegroundLayout(host, rec); }
+  finally { busy = false; }
+}
+
+function restoreForegroundLayout(host, rec) {
+  if (!sameFrame(host.bounds(),rec.info.bounds) || rec.config!==prefs) {
+    syncBar(rec.bar,host);
+    return;
+  }
+  for (const move of rec.moved) {
+    const rect=move.v.convertRect_toView_(move.v.bounds(),host);
+    if (sameFrame(rect,move.hostBox) && equal(move.v.superview(),move.parent)) continue;
+    // A new parent, clipping rectangle or symbol size requires a fresh slot.
+    if (!equal(move.v.superview(),move.parent) || rect[2]!==move.hostBox[2] ||
+        rect[3]!==move.hostBox[3] || !moveSignal(rec,{v:move.v,rect},move.hostBox)) {
+      syncBar(rec.bar,host);
+      return;
+    }
+    checkLater(rec.bar,false);
+  }
+  for (const [view,frame] of [[rec.ui.root,rec.ui.faceFrame],[rec.labelExpected && rec.label,rec.labelFrame]]) {
+    if (!view || !frame) continue;
+    if (!equal(view.superview(),host) || view.isHidden()) {syncBar(rec.bar,host);return}
+    if (!sameFrame(view.frame(),frame)) view.setFrame_(frame);
+    // A visible interpolation can outlive a corrected model frame. Only
+    // settle our two owned views, while Control Center is changing state.
+    if(Date.now()<controlTransitionUntil){
+      const layer=view.layer();
+      if(layer.respondsToSelector_("animationForKey:") && layer.animationForKey_("position"))
+        layer.removeAnimationForKey_("position");
+    }
+  }
+}
 for(const type of ["STUIStatusBarForegroundView","_UIStatusBarForegroundView"]) {
+  watch(type,"layoutSubviews",foregroundLayout);
   watch(type,"didMoveToWindow",glyphAttached);
   watch(type,"setHidden:",(view,hidden)=>{if(!hidden)glyphAttached(view)});
   watch(type,"didAddSubview:",(view,child)=>{
@@ -833,7 +882,7 @@ for (const selector of ["viewDidAppear:", "viewDidDisappear:"])
   watch("CSCoverSheetViewController", selector, () => transition("cover"));
 // Control Center is separate from the notification cover sheet. Observe
 // its own presentation and dismissal, with a state check for other builds.
-for (const selector of ["viewDidAppear:","viewDidDisappear:"])
+for (const selector of ["viewWillAppear:","viewWillDisappear:","viewDidAppear:","viewDidDisappear:"])
   watch("CCUIModularControlCenterOverlayViewController",selector,()=>transition("control-center"));
 watch("SBControlCenterWindow","setHidden:",()=>transition("control-window"));
 
@@ -901,7 +950,8 @@ function needsRepair(rec) {
   if (Array.isArray(frame) && frame.join(",") !== rec.ui.location) return true;
   if (rec.owned.some(v=>!v.isHidden())) return true;
   if (rec.label && rec.labelExpected &&
-      (!equal(rec.label.superview(),rec.host) || rec.label.isHidden() || rec.label.alpha()<0.99)) return true;
+      (!equal(rec.label.superview(),rec.host) || rec.label.isHidden() || rec.label.alpha()<0.99 ||
+       !sameFrame(rec.label.frame(),rec.labelFrame))) return true;
   return rec.moved.some(m=>!sameFrame(read(m.v,"frame"),m.applied));
 }
 every(1, () => {
