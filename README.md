@@ -1,6 +1,12 @@
-# T – DuoBar Tròn 2.3.1
+# T – DuoBar Tròn 2.3.2
 
 DuoBar Tròn dành cho iPhone SE 3. Vòng bên phải hiển thị pin và Wi-Fi. Bạn có thể thêm giờ bên dưới, đổi tên nhà mạng, di chuyển tên và vạch sóng SIM độc lập.
+
+## Bản 2.3.2
+
+Khi iOS chuyển cửa sổ, khung cũ có thể đã bị tháo, ẩn hoặc trong suốt dù thanh trạng thái vẫn trả về khung đó. DuoBar ưu tiên khung vừa gắn, chuyển vòng pin và tên nhà mạng sang đó rồi kiểm tra lại vị trí sóng SIM. Nếu một lần cập nhật bị bỏ lỡ, gói kiểm tra lại khi bộ hẹn giờ của jinsb hoạt động. Gói cũng kiểm tra thay đổi cài đặt bị bỏ lỡ.
+
+Các bài kiểm tra dùng mô phỏng JavaScript. Chưa đo RAM, thời lượng pin hoặc độ trễ trên iPhone thật. Khi jinsb bị hệ thống tạm dừng, các sự kiện và bộ hẹn giờ có thể đến muộn.
 
 ![DuoBar 2.3.1 mô phỏng chuyển từ Wi-Fi sang 5G ở mức 115%](preview.png)
 
@@ -18,7 +24,7 @@ Trong **T - DuoBar Tròn**, bật **Hiện giờ dưới vòng pin**. Công tắ
 
 ## Cập nhật qua jinsb
 
-Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.3.1**. Bật **Hiện giờ dưới vòng pin** nếu muốn, rồi áp dụng **T - DuoBar Tròn** bằng **Insert**. Nếu vẫn thấy cài đặt cũ, đóng hẳn rồi mở lại jinsb. Gói dùng lại mã định danh và cài đặt cũ.
+Nếu đang dùng **DuoBar Tròn**, vào **Sources**, làm mới nguồn **T - DuoBar SE 3** và chọn **Update** lên **2.3.2**. Bật **Hiện giờ dưới vòng pin** nếu muốn, rồi áp dụng **T - DuoBar Tròn** bằng **Insert**. Nếu vẫn thấy cài đặt cũ, đóng hẳn rồi mở lại jinsb. Gói dùng lại mã định danh và cài đặt cũ.
 
 Nếu vẫn dùng **DuoBar Mini 2.0.0**, hãy tắt Mini trước khi cập nhật để trả lại vạch sóng SIM.
 
@@ -44,7 +50,7 @@ Bản 2.3.0 kiểm tra thêm kích thước khung và phát hiện biểu tượ
 
 Bản 2.2.0 có thể gỡ toàn bộ cụm khi lượt kiểm tra trùng lúc thanh trạng thái tạm biến mất khỏi danh sách và cửa sổ bị ẩn hoặc bị tách ra. Đã tái hiện hiện tượng này trong mô phỏng. Bản 2.2.1 giữ cụm cũ trong lúc chuyển màn hình. Khi iOS chuyển khung chứa sang thanh mới, gói dùng lại vòng pin, tên và vị trí sóng đi theo khung đó. Chỉ công tắc tắt gói mới gọi hoàn tác toàn bộ trong phiên. Nếu phiên jinsb kết thúc, hệ thống vẫn có thể trả giao diện về mặc định.
 
-Gói quan sát sự kiện đóng và mở Trung tâm điều khiển nếu iOS cung cấp. Khi màn hình sáng, gói kiểm tra trạng thái các thành phần đã biết mỗi giây và tìm lại danh sách thanh mỗi 5 giây. Sau khi chuyển màn hình, gói kiểm tra lại tối đa 3 lần trong chưa đầy một giây để nhận thanh mới xuất hiện trễ. Khi nhận được trạng thái màn hình tắt, gói tạm dừng kiểm tra định kỳ.
+Khi màn hình sáng, gói kiểm tra các thành phần đã biết mỗi giây và đọc lại dữ liệu pin, mạng mỗi 5 giây. Khi có sự kiện bố cục và khung còn hợp lệ, gói dùng lại thanh đang gắn. Gói tìm lại thanh khi chuyển cửa sổ, mất liên kết hoặc thiếu sự kiện cần thiết. Sau khi chuyển màn hình có tối đa 3 lượt kiểm tra bổ sung trong khoảng một giây. Khi nhận được trạng thái màn hình tắt, gói tạm dừng kiểm tra định kỳ.
 
 Để kiểm tra, mở bảng Wi-Fi trong Trung tâm điều khiển, chờ hơn 5 giây rồi đóng. Lặp lại với thao tác nhanh và thử khóa rồi mở máy. Theo dõi cả vòng pin, tên và sóng SIM mà không chạm Dynamic Island. Tùy chọn **Ghi log chuyển màn hình** mặc định tắt.
 
@@ -68,7 +74,7 @@ Gói quan sát sự kiện đóng và mở Trung tâm điều khiển nếu iOS 
 
 ## Hiệu năng và kiểm tra
 
-Gói dùng lại các lớp đã tạo và đổi độ dài cung pin theo dung lượng. Chỉ các lần kiểm tra bổ sung mới được gom lại. Khi kéo thanh chỉnh, gói dùng lại dữ liệu pin đã có.
+Gói dùng lại các lớp đã tạo và đổi độ dài cung pin theo dung lượng. Các yêu cầu bố cục liên tiếp được gom khi vòng pin đã ổn định. Khi kéo thanh chỉnh, gói dùng lại dữ liệu pin đã có.
 
 Bản này đã được kiểm tra ngoại tuyến bằng mô hình JavaScript. Các ảnh là mô phỏng. Chưa đo độ mượt hoặc kiểm thử trực tiếp trên SE 3 với iOS 27.0.1. Nếu mất vạch sóng sau khi nâng cấp từ Mini, tắt các gói DuoBar cũ và khởi động lại jinsb. Gói mới không ép hiện biểu tượng mà iOS đang ẩn.
 

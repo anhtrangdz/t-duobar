@@ -1,4 +1,4 @@
-// T - DuoBar Tròn 2.3.1 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.3.2 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
@@ -425,6 +425,7 @@ function render(rec, edit) {
   const scan = !edit || !rec.info;
   if (scan) {
     rec.info = inspect(rec,data.wifi<0);
+    rec.info.signalFrames = prefs.signal==="Gốc" ? rec.info.signals.map(s=>read(s.v,"frame")) : null;
     rec.registered = rec.registered.filter(v => contains(rec.owned,v) || contains(rec.info.hits, v) ||
       rec.info.carriers.some(c=>equal(v,c.v)) || rec.info.signals.some(s=>equal(v,s.v)));
   }
@@ -517,6 +518,7 @@ function render(rec, edit) {
 function update(rec, edit = false) {
   try {
     rec.ready = render(rec, edit);
+    rec.config = prefs;
     if (prefs.debug && rec.reported !== rec.reason) {
       log("[DuoBar Tròn] " + rec.reason + " " + rec.info.bounds.slice(2).join("x"));
       rec.reported = rec.reason;
@@ -532,8 +534,31 @@ function update(rec, edit = false) {
     lastError = msg;
   }
 }
-function foreground(bar) {
-  const host = read(bar, "foregroundView");
+const isForeground = v => /^(?:STUI|_UI)StatusBarForegroundView$/.test(className(v));
+function usable(bar,v) {
+  if (!v || v.isHidden() || v.alpha() <= .02) return false;
+  const parent = v.superview();
+  return !!parent && (equal(parent,bar) || equal(containingBar(v),bar));
+}
+function foreground(bar, rec, hint) {
+  const reported = read(bar, "foregroundView");
+  let host = reported;
+  // During a crossfade foregroundView can point to the outgoing subtree
+  // for several layouts. Remember the confirmed incoming sibling until the
+  // property catches up, or the sibling itself leaves.
+  if (hint && !equal(hint,reported) && usable(bar,hint)) {
+    host = hint;
+  } else if (rec?.override && equal(reported,rec.override.old) && usable(bar,rec.override.view)) {
+    host = rec.override.view;
+  } else if (!usable(bar,reported)) {
+    const siblings = bar.subviews() || [];
+    for (let i=siblings.length-1;i>=0;--i) {
+      const view=siblings[i];
+      if (isForeground(view) && usable(bar,view)) { host=view;break; }
+    }
+    if (equal(host,reported) && reported && !reported.superview()) host=null;
+  }
+  if (rec) rec.override=host && !equal(host,reported) ? {view:host,old:reported} : null;
   if (!host) return bar;
   const rect = host.bounds();
   // During a status-bar swap the foreground can be a zero-sized wrapper.
@@ -551,10 +576,10 @@ function containingBar(view) {
   }
   return null;
 }
-function syncBar(bar) {
+function syncBar(bar,hint) {
   let rec = bars.find(item=>equal(item.bar,bar)) || parked.find(item=>equal(item.bar,bar));
   if (rec?.ui && (bar.isHidden() || read(read(bar,"window"),"isHidden"))) return;
-  const host = foreground(bar);
+  const host = foreground(bar,rec,hint);
   // During a handoff UIKit can move an entire foreground to a new bar.
   // Follow that view with its original hidden glyphs and signal baseline.
   // Ignore stale foreground getters on the outgoing status bar.
@@ -579,6 +604,10 @@ function syncBar(bar) {
   }
   if (!rec) {
     rec = { bar, host, owned: [], registered: [], moved: [] };
+    if (hint && equal(host,hint)) {
+      const old=read(bar,"foregroundView");
+      if (!equal(host,old)) rec.override={view:host,old};
+    }
     bars.push(rec);
   } else if (!equal(host, rec.host)) {
     // UIKit can keep the outgoing foreground attached for a crossfade.
@@ -590,6 +619,8 @@ function syncBar(bar) {
     rec.reported = null;
   }
   rec.absent = null;
+  rec.wasAttached=!!read(bar,"window");
+  rec.wasVisible=rec.wasAttached && !bar.isHidden() && !read(read(bar,"window"),"isHidden");
   update(rec);
 }
 // An absent bar may be covered, temporarily detached, or retired. Keep
@@ -611,8 +642,11 @@ function reconcileAbsent(i, now) {
   }
   if (now-rec.absent < 5000 || read(rec.host,"window")) return;
   bars.splice(i,1);
+  rec.info=null;
+  rec.override=null;
+  rec.ready=false;
   parked.push(rec);
-  if (parked.length > 8) parked.shift();
+  if (parked.length > 3) parked.shift();
 }
 function refresh() {
   if (busy) return;
@@ -653,10 +687,10 @@ function repaintSettings() {
 }
 // Apply on the first layout, like DuoBar 1.9.1. A delayed job only confirms
 // the result, so delaying a timer cannot prevent the incoming bar from drawing.
-function syncNow(bar) {
+function syncNow(bar,hint) {
   if (busy || !running) return;
   busy = true;
-  try { syncBar(bar); }
+  try { syncBar(bar,hint); }
   finally { busy = false; }
 }
 
@@ -689,9 +723,9 @@ function checkLater(bar, discover) {
   after(delays.shift(), settle);
 }
 
-function changed(bar) {
+function changed(bar,hint) {
   if (busy || !running) return;
-  syncNow(bar);
+  syncNow(bar,hint);
   checkLater(bar, false);
 }
 
@@ -707,18 +741,31 @@ function transition(reason) {
 // on the Island, gestures, the media player or a particular foreground app.
 function watch(type, selector, notify) {
   try {
-    if (!cls(type)) return;
-    hook(type, selector, (view, original, arg) => {
+    if (!cls(type)) return false;
+    return hook(type, selector, (view, original, arg) => {
       const result = original();
       if (running && !busy) {
         try { notify(view, arg); }
         catch (_) { checkLater(null, true); }
       }
       return result;
-    });
-  } catch (_) { /* optional class or selector on this OS */ }
+    })!==false;
+  } catch (_) { return false; }
 }
-watch("STUIStatusBar", "layoutSubviews", changed);
+// Layout runs in bursts. Do the first pass synchronously, then let one
+// settling pass sample data. A lost or moved dial always bypasses the limit.
+function layoutChanged(bar) {
+  const rec = bars.find(r=>equal(r.bar,bar)),now=Date.now();
+  if (rec && pending && now>=rec.lastLayout && now-rec.lastLayout<48) {
+    if (!rec.ui && rec.reason==="waiting-icons" && equal(rec.host,read(bar,"foregroundView"))) return;
+    if (rec.ready && !rec.waitingNetwork && rec.data?.wifi>=0 &&
+        rec.owned.length===rec.info.targets.length && !needsRepair(rec)) return;
+  }
+  changed(bar);
+  const current=rec || bars.find(r=>equal(r.bar,bar));
+  if (current) current.lastLayout=now;
+}
+const followsBar=watch("STUIStatusBar", "layoutSubviews", layoutChanged);
 watch("STUIStatusBar", "didMoveToWindow", bar => {
   if (read(bar,"window")) changed(bar);
 });
@@ -727,8 +774,11 @@ watch("STUIStatusBar", "setHidden:", (bar, hidden) => {
 });
 function glyphAttached(view) {
   if (!read(view, "window")) return;
-  const owner = containingBar(view);
-  if (owner) changed(owner);
+  let hint=null;
+  for (let v=view,depth=0;v && depth<13;v=read(v,"superview"),depth++) {
+    if (isForeground(v)) hint=v;
+    if (className(v)==="STUIStatusBar") {changed(v,hint);return}
+  }
 }
 for (const name of ["STUIStatusBarBatteryView", "STUIStatusBarWifiSignalView","STUIStatusBarCellularSignalView",
     "STUIStatusBarCellularTypeView","_UIStatusBarCellularTypeView","STUIStatusBarDataNetworkTypeView"])
@@ -746,12 +796,22 @@ for (const name of ["STUIStatusBarStringView","_UIStatusBarStringView"]) {
 for (const name of ["STUIStatusBarBatteryView","STUIStatusBarWifiSignalView"]) {
   watch(name, "setHidden:", (v, hide) => {
     if (hide || v.isHidden()) return;
-    if (!bars.some(r=>contains(r.owned,v))) { glyphAttached(v); return; }
+    const rec=bars.find(r=>contains(r.owned,v));
+    if (!rec || !rec.ui || !equal(rec.ui.root.superview(),rec.host) ||
+        rec.ui.root.isHidden() || !equal(rec.host,foreground(rec.bar,rec))) {
+      glyphAttached(v);return;
+    }
     busy = true;
     try { v.setHidden_(true); } finally { busy = false; }
   });
 }
-watch("STUIStatusBarForegroundView","didMoveToWindow",glyphAttached);
+for(const type of ["STUIStatusBarForegroundView","_UIStatusBarForegroundView"]) {
+  watch(type,"didMoveToWindow",glyphAttached);
+  watch(type,"setHidden:",(view,hidden)=>{if(!hidden)glyphAttached(view)});
+  watch(type,"didAddSubview:",(view,child)=>{
+    if (child && status.test(className(child))) glyphAttached(view);
+  });
+}
 watch("SBHomeScreenViewController", "viewDidAppear:", () => transition("home"));
 for (const selector of ["viewDidAppear:", "viewDidDisappear:"])
   watch("CSCoverSheetViewController", selector, () => transition("cover"));
@@ -761,9 +821,11 @@ for (const selector of ["viewDidAppear:","viewDidDisappear:"])
   watch("CCUIModularControlCenterOverlayViewController",selector,()=>transition("control-center"));
 watch("SBControlCenterWindow","setHidden:",()=>transition("control-window"));
 
-onPrefs(() => {
+function preferencesChanged(poll=false) {
   const old = prefs;
-  prefs = settings();
+  const next = settings();
+  if (poll && Object.keys(next).every(key=>next[key]===old[key])) return;
+  prefs = next;
   if (prefs.signal !== old.signal) {
     for (const rec of bars) {
       for (const move of rec.moved) resetSignal(move);
@@ -775,14 +837,15 @@ onPrefs(() => {
     for (const rec of bars) rec.reported = null;
     refresh();
   } else repaintSettings();
-});
+}
+onPrefs(() => preferencesChanged());
 onSwitch(on => {
   running = !!on;
   pending = latest = null;
   refresh();
 });
-// Keep full discovery at five seconds. In between, check just the controller
-// states and our existing UI. A long gap can indicate a suspended timer.
+// Healthy bars stay bound to their own foregrounds. Only recover globally
+// when tracking is unavailable, a window is missing, or a transition occurs.
 function singleton(type) {
   try { return read(cls(type),"sharedInstance"); } catch (_) { return null; }
 }
@@ -795,10 +858,12 @@ function screenLit() {
 let lit = screenLit(), panel = read(controlCenter,"isVisible");
 let lastTick = Date.now(), checks = 0;
 function needsRepair(rec) {
-  if (rec.absent != null || !rec.ui || !rec.ready) return true;
-  if (!equal(foreground(rec.bar),rec.host)) return true;
+  if (rec.absent != null || !rec.ui || !rec.ready || rec.config!==prefs) return true;
+  if (!equal(foreground(rec.bar,rec),rec.host)) return true;
   if (rec.clockRequested !== prefs.clock || !rec.info || !sameFrame(rec.host.bounds(),rec.info.bounds)) return true;
-  if (rec.info.hits.some(v=>!read(v,"superview"))) return true;
+  if (rec.info.hits.some(v=>!v.superview() || (rec.wasAttached && !read(v,"window")))) return true;
+  if (rec.info.signalFrames && rec.info.signals.some((s,i)=>
+      !sameFrame(read(s.v,"frame"),rec.info.signalFrames[i]))) return true;
   if (rec.waitingNetwork) return true;
   if (rec.info.mobile) {
     const m = rec.info.mobile;
@@ -832,20 +897,37 @@ every(1, () => {
     transition(wake ? "wake" : switched ? "control-state" : "resume");
     return;
   }
-  if (pending && now-pending.start > 1200) pending = null;
-  if (++checks >= 5) {
-    checks = 0;
-    refresh();
-    return;
+  if (pending && (now<pending.start || now-pending.start>=1000)) {
+    const lost=pending;
+    pending=null;
+    if (lost.discover) {checks=0;refresh();return}
   }
-  if (pending) return;
+  if (checks%2===1) preferencesChanged(true);
+  const sampleDue=++checks>=5;
+  if (sampleDue) checks=0;
+  if (sampleDue && (!followsBar || bars.some(r=>!read(r.bar,"window")))) {refresh();return}
+  let visible=false, lostWindow=false;
   for (const rec of bars) {
     try {
-      if (rec.bar.isHidden() || read(read(rec.bar,"window"),"isHidden")) continue;
-      if (rec.absent != null && !read(rec.bar,"window")) continue;
-      if (needsRepair(rec)) syncNow(rec.bar);
+      const win=read(rec.bar,"window");
+      if (rec.wasAttached && !win && rec.absent==null) lostWindow=true;
+      if (rec.bar.isHidden() || read(win,"isHidden")) {
+        if (rec.wasVisible) lostWindow=true;
+        rec.wasVisible=false;continue;
+      }
+      if ((rec.absent != null || rec.wasAttached) && !win) continue;
+      visible=true;
+      let repair=(!rec.wasVisible && rec.wasAttached && !!win) || needsRepair(rec);
+      rec.wasAttached=!!win;
+      rec.wasVisible=!!win;
+      if (!repair && sampleDue) {
+        const data=sample(rec.bar);
+        repair=Object.keys(data).some(key=>data[key]!==rec.data[key]);
+      }
+      if (repair) syncNow(rec.bar);
       else if (prefs.clock) syncClock(rec.ui,now);
     } catch (_) { /* the next discovery reconciles retired bars */ }
   }
+  if (lostWindow || (!visible && (checks<=1 || sampleDue))) refresh();
 });
 refresh();

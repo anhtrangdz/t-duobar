@@ -4,13 +4,13 @@
     {
       "id": "com.34306.duobar",
       "name": "T - DuoBar Tròn",
-      "version": "2.3.1",
+      "version": "2.3.2",
       "author": "anhtrangdz · DuoBar by Huy Nguyễn (34306) · jinsb port by Mr. Potato (Mr-P0tat00)",
-      "description": "Khi chuyển sang dữ liệu di động, nhãn 5G, 4G hoặc LTE thay Wi-Fi trong vòng. Phần trăm pin ở trên, đồng hồ tùy chọn ở dưới.",
+      "description": "Theo dõi khung thanh trạng thái đang hiện khi đóng Trung tâm điều khiển, chuyển ứng dụng hoặc bật màn hình. Giảm số lần quét lặp và tự kiểm tra lại cài đặt.",
       "section": "Status Bar",
       "only": "bar",
-      "file": "packages/com.34306.duobar-2.3.1.json",
-      "sha256": "bb9539cd607a00fb166475e1cba1a2d3f1fd886905ecc09b37c53988c0133f41"
+      "file": "packages/com.34306.duobar-2.3.2.json",
+      "sha256": "5970f3647b4608717145c72f8edeb99f71419e245189eae28e2fb2a2e10164ca"
     }
   ]
 }

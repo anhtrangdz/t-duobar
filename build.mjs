@@ -11,6 +11,7 @@ const bytes = encode({ ...info, prefs, script });
 const path = 'packages/' + info.id + '-' + info.version + '.json';
 const sha256 = createHash('sha256').update(bytes).digest('hex');
 const entry = { ...info, file: path, sha256 };
+if (Buffer.byteLength(bytes,'utf8')>2*1024*1024) throw Error('Package exceeds the 2 MiB jinsb limit');
 writeFileSync(file(path), bytes);
 writeFileSync(file('repo.json'), encode({ name: 'T - DuoBar SE 3', packages: [entry] }));
 console.log(path, sha256);

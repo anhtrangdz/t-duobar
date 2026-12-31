@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.3.1');
+  assert.equal(entry.version, '2.3.2');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -220,6 +220,7 @@ test('100 layout callbacks coalesce and changes in position do not rebuild the v
   const f = scene(), root = f.badge();
   for (let i=0; i<100; ++i) assert.equal(f.layout(),17);
   assert.equal(f.queue.length,1);
+  assert.equal(f.host.reads,2,'one initial scan and one synchronous layout');
   f.flush();
   const scans = f.host.reads;
   for (let i=0; i<100; ++i) {
@@ -592,9 +593,9 @@ test('busy transition without icons is bounded and the normal refresh discovers 
   f.bars.push(home.bar);
   for (let n=0;n<100;n++) f.fire(home.bar,'layoutSubviews');
   assert.equal(f.queue.length,1);
-  assert.equal(home.host.reads,100);
+  assert.equal(home.host.reads,1);
   f.flush();
-  assert.equal(home.host.reads,103);
+  assert.equal(home.host.reads,4);
   home.host.addSubview_(home.battery);
   f.tick();
   assert.equal(home.battery.hidden,true);
@@ -823,6 +824,80 @@ function intact(f) {
   assert.equal(f.alias.alpha(),1);
   assert.equal(f.signal.rect[0],6);
 }
+function staleSwap(f, oldState) {
+  const old=f.host;
+  f.bar.foregroundView=()=>old;
+  if(oldState==='detached')old.removeFromSuperview();
+  if(oldState==='hidden')old.hidden=true;
+  if(oldState==='transparent')old.opacity=0;
+  f.host=f.bar.addSubview_(new Node('STUIStatusBarForegroundView'));
+  for(const key of ['battery','radio','carrier','signal']){
+    const v=f[key],next=f.host.addSubview_(new Node(v.name,v.rect.slice()));
+    next.label=v.label;
+    f[key]=next;
+  }
+  f.signal.rect=[289,4,17,12];
+  return old;
+}
+for(const state of ['detached','hidden','transparent']){
+  test('recover the visible foreground after Control Center with a '+state+' foreground getter',()=>{
+    const f=activeDial(),old=staleSwap(f,state);
+    f.fire(new Node('CCUIModularControlCenterOverlayViewController'),'viewDidDisappear:',true);
+    intact(f);f.flush();f.tick(8);intact(f);
+    assert.equal(old.items.includes(f.root),false);
+    assert.equal(f.paths,3);
+  });
+}
+test('a fresh foreground wins while the old getter is still visible through the fade',()=>{
+  const f=activeDial(),old=staleSwap(f,'visible');
+  f.fire(f.host,'didMoveToWindow');intact(f);
+  f.flush();f.tick(5);intact(f);
+  old.removeFromSuperview();f.tick(1);intact(f);
+  f.toggle(false);assert.equal(f.battery.hidden,false);assert.equal(f.carrier.hidden,false);
+});
+test('no gestures or geometry callbacks needed if a foreground is replaced silently',()=>{
+  const f=activeDial();
+  f.layout();f.queue.length=0;
+  staleSwap(f,'detached');f.tick(1);intact(f);
+  f.root.removeFromSuperview();f.prefs.showClock=true;f.tick(2);intact(f);
+  assert.ok(f.root.items.some(v=>/^\d\d:\d\d$/.test(v.label)));
+});
+test('a missed window attachment finds the replacement on the next heartbeat',()=>{
+  const f=activeDial(),home=screen(f);
+  f.bars=[home.bar];f.win.hidden=true;
+  f.tick(1);
+  assert.equal(home.battery.hidden,true);assert.equal(home.badge().hidden,false);
+  assert.equal(home.sim.rect[0],6);
+});
+test('a detached child group is replaced even though its old battery still has a parent',()=>{
+  const f=activeDial(),group=f.host.addSubview_(new Node('UIView'));
+  group.addSubview_(f.battery);group.addSubview_(f.radio);
+  f.layout();f.flush();group.removeFromSuperview();
+  const fresh=f.host.addSubview_(new Node('UIView'));
+  for(const key of ['battery','radio'])f[key]=fresh.addSubview_(new Node(f[key].name,f[key].rect));
+  f.tick(1);intact(f);
+});
+test('idle dial samples on its own bar for a minute and handles a new child immediately',()=>{
+  const f=activeDial();f.fire(f.bar,'didMoveToWindow');f.flush();
+  const before=f.count,scans=f.host.reads;
+  f.tick(60);intact(f);
+  assert.equal(f.count,before);assert.equal(f.host.reads,scans);
+  f.percent=41;f.tick(5);assert.equal(parts(f).label.label,'41');
+  f.battery.removeFromSuperview();
+  f.battery=f.host.addSubview_(new Node('STUIStatusBarBatteryView',[340,4,25,12]));
+  f.fire(f.host,'didAddSubview:',f.battery);intact(f);
+  f.root.removeFromSuperview();f.battery.hidden=false;
+  f.fire(f.battery,'setHidden:',false);intact(f);
+  assert.equal(f.count,before);
+});
+test('a timer lost during the Control Center handoff never blocks the next check',()=>{
+  const f=activeDial(),home=screen(f);
+  f.fire(new Node('SBControlCenterWindow'),'setHidden:',true);
+  const delayed=f.queue.shift();
+  f.bars=[home.bar];f.tick(1);
+  assert.ok(home.badge());assert.equal(home.battery.hidden,true);
+  const count=f.count;delayed();assert.equal(f.count,count);
+});
 test('Control Center overlapping discovery must not restore stock UI even for one tick',()=>{
   for (const target of ['win','bar']) {
     const f=activeDial();
