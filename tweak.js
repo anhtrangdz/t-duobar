@@ -1,8 +1,8 @@
-// T - DuoBar Tròn 2.1.1 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.2.0 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
-const mark = 0x54444d32, legacy = 0x44554f;
+const mark = 0x54444d32, nameMark = mark + 1, legacy = 0x44554f;
 const bars = [];
 let running = true, busy = false, lastError = "", pending = null, latest = null;
 const bound = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -22,8 +22,17 @@ function number(key, initial, min, max) {
   return Number.isFinite(raw) ? bound(raw, min, max) : initial;
 }
 function settings() {
+  const side = key => {
+    const value = pref(key);
+    return ["Trái","Phải","Ẩn"].includes(value) ? value : "Gốc";
+  };
+  const text = key => String(pref(key) || "").replace(/[\r\n\t]+/g, " ").trim();
   return { scale: number("scale", 100, 80, 140) / 100, margin: number("inset", 6, 2, 60),
     y: number("offsetY", 0, -20, 20), digits: pref("showPercent") !== false,
+    name: text("carrierText"), match: text("carrierMatch"), carrier:side("carrierSide"),
+    signal:side("signalSide"), font:number("carrierSize",12,8,16),
+    netMargin:number("networkInset",6,2,40), gap:number("networkGap",4,2,12),
+    netY:number("networkY",0,-12,12),
     color: pref("colorMode") || "Adaptive", debug: !!pref("diagnostics") };
 }
 let prefs = settings();
@@ -49,8 +58,8 @@ function sample(bar) {
   // this short handoff with an actual recent reading. Never extend its age.
   const now = Date.now();
   if (!valid(value)) {
-    if (!battery && latest && now >= latest.at && now-latest.at < 3000) return latest.data;
-    return null;
+    if (latest && now >= latest.at && now-latest.at < 15000) return latest.data;
+    return {pct:null, wifi:-1, plugged:false, saving:false};
   }
   const state = read(battery, "state");
   const signal = read(wifi, "isEnabled") ? read(wifi, "displayValue") : null;
@@ -70,7 +79,7 @@ function layout(bounds, centerY, blocks, opt) {
   const maxDiameter = Math.floor((height - 1) * 2) / 2;
   const wanted = bound(snap(Math.min(26,maxDiameter) * opt.scale), 15, maxDiameter);
   const right = left + width - 2, preferred = left + width - opt.margin;
-  const limit = left + (width > 160 ? width * 0.55 : 1);
+  const limit = left + (width > 160 ? width * 0.72 : 1);
   // Allocate a gap on the right without moving any stock view. The normal
   // place is to the right of the SIM; a narrower space can use a smaller dial.
   const gaps = [];
@@ -96,7 +105,7 @@ function palette(tint, data, mode) {
   const ink = mode === "White" ? white : mode === "Black" ? black : (tint || white);
   const rgb = (r,g,b) => Paint.colorWithRed_green_blue_alpha_(r/255,g/255,b/255,1);
   const charge = data.plugged ? rgb(71,219,147) : data.saving ? rgb(245,184,20) :
-    data.pct <= 20 ? rgb(255,105,97) : ink;
+    data.pct !== null && data.pct <= 20 ? rgb(255,105,97) : ink;
   return { ink, charge, dim: ink.colorWithAlphaComponent_(0.28), track: ink.colorWithAlphaComponent_(0.24) };
 }
 
@@ -160,9 +169,9 @@ function paint(ui, frame, data, tint) {
     }
   }
   if (ui.pct !== data.pct) {
-    ui.level.setStrokeEnd_(data.pct / 100);
-    ui.level.setHidden_(data.pct === 0);
-    ui.label.setText_(String(data.pct));
+    ui.level.setStrokeEnd_((data.pct ?? 0) / 100);
+    ui.level.setHidden_(!data.pct);
+    ui.label.setText_(data.pct === null ? "–" : String(data.pct));
   }
   const colorKey = [data.saving, data.plugged, data.pct <= 20, prefs.color].join("/");
   const recolor = ui.colorKey !== colorKey || !equal(ui.tint, tint);
@@ -188,8 +197,7 @@ function paint(ui, frame, data, tint) {
 
 const status = /^_?(?:STUI|UI)StatusBar/;
 const protectedIcon = /Privacy|Recording|Microphone|Camera|Airplane|Location|VPN|Hotspot|Bluetooth|Satellite|SOS|Time|Focus|Alarm/i;
-// SIM bars, service indicators and system labels are occupied space only.
-// Never give these views to replace(), even on the no-data fallback path.
+// Battery matching is deliberately independent from network layout.
 const networkIcon = /Cellular|MobileSignal|RadioSignal|StatusBarSignalView|DataNetwork|Carrier|ServiceName|DualSIM|MobileData/i;
 function identify(name, v) {
   if (!status.test(name) || protectedIcon.test(name) || networkIcon.test(name)) return "";
@@ -204,6 +212,7 @@ function identify(name, v) {
 function inspect(rec) {
   const { host, owned } = rec;
   const bounds = host.bounds(), hits = [], blocks = [];
+  const signals = [], carriers = [], net = carrierInfo(rec.bar);
   let color, labelColor, anchor, alternate, remaining = 150, front = false;
   function visit(parent, depth) {
     if (depth > 12) throw Error("Status subtree is too deep");
@@ -212,6 +221,10 @@ function inspect(rec) {
     for (const v of children) {
       if (--remaining < 0) throw Error("Status subtree is too large");
       const tag = v.tag();
+      if (tag === nameMark) {
+        if (!equal(rec.label,v)) v.removeFromSuperview();
+        continue;
+      }
       if (tag === mark || tag === legacy) {
         if (!rec.ui || !equal(v, rec.ui.root)) v.removeFromSuperview();
         continue;
@@ -237,11 +250,24 @@ function inspect(rec) {
         continue;
       }
       if (!labelColor && /String|Label/.test(name)) labelColor = read(v, "textColor");
-      if (protectedIcon.test(name) || networkIcon.test(name) || /String|Label|ImageView|Glyph/.test(name)) {
+      if (net && /Airplane|SOS|Emergency|NoService/i.test(name)) net.blocked = true;
+      if (status.test(name) && /(?:Cellular|Carrier|Service)(?:Group|Container|Item)View$/.test(name) &&
+          !protectedIcon.test(name) && (v.subviews() || []).length) {
+        visit(v,depth+1);
+        continue;
+      }
+      if (protectedIcon.test(name) || networkIcon.test(name) || /String|Label|ImageView|Glyph/.test(name) || carrierType.test(name)) {
         const screen = v.convertRect_toView_(v.bounds(), host);
         const [x,,w,h] = screen;
-        if (w > 0 && h > 0 && w < bounds[2] * 0.42 && x + w > bounds[0] + bounds[2] / 2)
-          blocks.push(screen);
+        if (!screen.every(Number.isFinite) || w <= 0 || h <= 0) continue;
+        if (signalType.test(name)) {
+          signals.push({v,rect:screen});
+          if (prefs.signal !== "Gốc") continue;
+        } else if (isCarrier(net,v,name)) {
+          carriers.push({v,rect:screen,text:String(read(v,"text") || "").trim()});
+          continue;
+        }
+        if (w < bounds[2] * 0.55) blocks.push(screen);
         continue;
       }
       visit(v, depth + 1);
@@ -249,10 +275,11 @@ function inspect(rec) {
   }
   visit(host, 0);
   blocks.sort((a,b) => a[0]-b[0]);
-  return { bounds, hits, blocks, front, anchor:anchor || alternate, tint:color || labelColor || white };
+  return { bounds, hits, blocks, front, signals, carriers, net, anchor:anchor || alternate, tint:color || labelColor || white };
 }
 
 function restore(rec, detach) {
+  clearNetwork(rec);
   if (rec.ui) {
     try {
       rec.ui.root.setHidden_(true);
@@ -265,6 +292,11 @@ function restore(rec, detach) {
   rec.info = null;
 }
 function replace(rec, targets) {
+  // Keep outgoing battery views hidden through a crossfade. Release a
+  // recycled label immediately if it now contains something other than %.
+  targets = targets.slice();
+  for (const v of rec.owned) if (!contains(targets,v) && read(v,"window") &&
+      identify(className(v),v)) targets.push(v);
   for (const v of rec.owned) if (!contains(targets, v)) v.setHidden_(false);
   rec.owned = rec.owned.filter(v => contains(targets, v));
   for (const v of targets) {
@@ -280,20 +312,49 @@ function replace(rec, targets) {
 }
 function render(rec, edit) {
   // A slider drag does not need another round trip for battery/network data.
-  const data = edit ? rec.data : sample(rec.bar);
+  const data = edit && rec.data ? rec.data : sample(rec.bar);
   const scan = !edit || !rec.info;
   if (scan) {
     rec.info = inspect(rec);
-    rec.registered = rec.registered.filter(v => contains(rec.info.hits, v));
+    rec.registered = rec.registered.filter(v => contains(rec.owned,v) || contains(rec.info.hits, v) ||
+      rec.info.carriers.some(c=>equal(v,c.v)) || rec.info.signals.some(s=>equal(v,s.v)));
   }
   rec.data = data;
   const info = rec.info;
   const center = info.anchor ? info.anchor[1] + info.anchor[3]/2 : info.bounds[1] + info.bounds[3]/2;
-  const box = data && info.hits.length && layout(info.bounds, center, info.blocks, prefs);
-  if (!box) {
-    rec.reason = !data ? "waiting-data" : !info.hits.length ? "waiting-icons" : "waiting-space";
-    if (rec.ui && !rec.ui.root.isHidden()) rec.ui.root.setHidden_(true);
-    if (rec.owned.length) replace(rec, []);
+  const targets = info.hits.slice();
+  let box;
+  if (scan && (info.net || prefs.signal !== "Gốc" || rec.label || rec.moved.length)) {
+    box = layout(info.bounds, center, info.blocks, prefs);
+    const occupied = info.blocks.slice();
+    if (box) occupied.push(box);
+    try { placeNetwork(rec,info,center,occupied,targets); }
+    catch (_) {
+      clearNetwork(rec);
+      targets.length=info.hits.length;
+      for (const item of info.carriers.concat(info.signals))
+        occupied.push(item.v.convertRect_toView_(item.v.bounds(),rec.host));
+      if (prefs.debug) log("[DuoBar Tròn] network layout unavailable");
+    }
+    info.occupied = occupied.filter(rect => rect !== box).sort((a,b)=>a[0]-b[0]);
+  }
+  if (scan) info.targets = targets;
+  const blocks = info.occupied || info.blocks;
+  box = layout(info.bounds,center,blocks,prefs);
+  if (!box && info.bounds[2] >= 160) {
+    // A VPN or privacy glyph may occupy the right edge. Try the opposite
+    // edge before suspending the dial, always preserving the center.
+    const [x,y,w,h] = info.bounds;
+    const d = Math.min(19,h-1);
+    if (d >= 15) box = networkSlot([x,y,w,h],blocks,"Trái",d,d,d,center);
+  }
+  // Never re-expose stock battery glyphs during a layout/data gap.
+  // An incoming foreground can reuse the dial before it has any icons.
+  if (!box || (!info.hits.length && !rec.ui)) {
+    rec.reason = box ? "waiting-icons" : "waiting-space";
+    if (rec.ui && !box && info.bounds[2] >= 40 && info.bounds[3] >= 16)
+      rec.ui.root.setHidden_(true);
+    if (scan) replace(rec,info.targets);
     return false;
   }
   const ui = rec.ui || (rec.ui = createBadge());
@@ -309,10 +370,11 @@ function render(rec, edit) {
   if (!attached) rec.host.addSubview_(ui.root);
   else if (scan && !info.front && rec.host.respondsToSelector_("bringSubviewToFront:"))
     rec.host.bringSubviewToFront_(ui.root);
-  if (scan || !rec.owned.length) replace(rec, info.hits);
+  if (scan || !rec.owned.length) replace(rec, info.targets);
   if (ui.root.isHidden()) ui.root.setHidden_(false);
-  rec.reason = info.anchor ? "visible" : "visible-centered";
-  return true;
+  rec.reason = !info.hits.length ? "waiting-icons" : data.pct === null ? "waiting-data" :
+    info.anchor ? "visible" : "visible-centered";
+  return !!info.hits.length && data.pct !== null;
 }
 function update(rec, edit = false) {
   try {
@@ -323,7 +385,10 @@ function update(rec, edit = false) {
     }
   }
   catch (error) {
-    restore(rec, false);
+    rec.ready = false;
+    if (rec.info) {
+      try { replace(rec,rec.info.targets || rec.info.hits); } catch (_) {}
+    }
     const msg = String(error).slice(0, 120);
     if (msg !== lastError) log("[DuoBar Tròn] " + msg);
     lastError = msg;
@@ -343,15 +408,16 @@ function foreground(bar) {
 function syncBar(bar, host = foreground(bar)) {
   let rec = bars.find(item => equal(item.bar, bar));
   if (!rec) {
-    rec = { bar, host, owned: [], registered: [] };
+    rec = { bar, host, owned: [], registered: [], moved: [] };
     bars.push(rec);
   } else if (!equal(host, rec.host)) {
-    restore(rec, true);
-    rec.registered = [];
+    // UIKit can keep the outgoing foreground attached for a crossfade.
+    // Reuse the same dial. Restore old icons only after detachment.
+    clearNetwork(rec);
+    rec.info = null;
     rec.host = host;
     rec.reported = null;
   }
-  rec.scanAt = Date.now();
   update(rec);
 }
 function refresh() {
@@ -384,7 +450,13 @@ function refresh() {
 function repaintSettings() {
   if (!running || busy) return;
   busy = true;
-  try { for (const rec of bars) update(rec, true); }
+  try {
+    const rescan = prefs.signal !== "Gốc" || prefs.carrier !== "Gốc" || !!prefs.name;
+    for (const rec of bars) {
+      if (rescan) rec.info=null;
+      update(rec, true);
+    }
+  }
   finally { busy = false; }
 }
 // Apply on the first layout, like DuoBar 1.9.1. A delayed job only confirms
@@ -420,16 +492,9 @@ function checkLater(bar, discover) {
   after(delays.shift(), settle);
 }
 
-function changed(bar, force) {
+function changed(bar) {
   if (busy || !running) return;
-  const rec = bars.find(r => equal(r.bar, bar));
-  const host = foreground(bar);
-  const first = !pending || !contains(pending.changed, bar);
-  const changedHost = !rec || !equal(host, rec.host);
-  const removed = rec && rec.ready && (rec.ui.root.isHidden() ||
-    !equal(rec.ui.root.superview(), host));
-  if (force || first || changedHost || removed || Date.now()-rec.scanAt >= (rec.ready ? 100 : 40))
-    syncNow(bar, host);
+  syncNow(bar);
   checkLater(bar, false);
 }
 
@@ -455,26 +520,36 @@ function watch(type, selector, notify) {
     });
   } catch (_) { /* optional class or selector on this OS */ }
 }
-watch("STUIStatusBar", "layoutSubviews", bar => changed(bar, false));
+watch("STUIStatusBar", "layoutSubviews", changed);
 watch("STUIStatusBar", "didMoveToWindow", bar => {
-  if (read(bar,"window")) changed(bar, true);
+  if (read(bar,"window")) changed(bar);
 });
 watch("STUIStatusBar", "setHidden:", (bar, hidden) => {
-  if (!hidden) changed(bar, true);
+  if (!hidden) changed(bar);
 });
 function glyphAttached(view) {
   if (!read(view, "window")) return;
   let parent = read(view, "superview");
   for (let i = 0; parent && i < 12; ++i) {
     if (className(parent) === "STUIStatusBar") {
-      changed(parent, true);
+      changed(parent);
       return;
     }
     parent = read(parent, "superview");
   }
 }
-for (const name of ["STUIStatusBarBatteryView", "STUIStatusBarWifiSignalView"])
+for (const name of ["STUIStatusBarBatteryView", "STUIStatusBarWifiSignalView","STUIStatusBarCellularSignalView"])
   watch(name, "didMoveToWindow", glyphAttached);
+// UIKit can unhide a battery between layouts. Reassert only glyphs this
+// instance already owns, leaving all unrelated views entirely alone.
+for (const name of ["STUIStatusBarBatteryView","STUIStatusBarWifiSignalView"]) {
+  watch(name, "setHidden:", (v, hide) => {
+    if (hide || v.isHidden()) return;
+    if (!bars.some(r=>contains(r.owned,v))) { glyphAttached(v); return; }
+    busy = true;
+    try { v.setHidden_(true); } finally { busy = false; }
+  });
+}
 watch("SBHomeScreenViewController", "viewDidAppear:", transition);
 for (const selector of ["viewDidAppear:", "viewDidDisappear:"])
   watch("CSCoverSheetViewController", selector, transition);
@@ -482,7 +557,14 @@ for (const selector of ["viewDidAppear:", "viewDidDisappear:"])
 onPrefs(() => {
   const old = prefs;
   prefs = settings();
-  if (prefs.debug && !old.debug) {
+  if (prefs.signal !== old.signal) {
+    for (const rec of bars) {
+      for (const move of rec.moved) resetSignal(move);
+      rec.moved = [];
+    }
+  }
+  if ((prefs.debug && !old.debug) || ["name","match","carrier","signal"]
+      .some(key=>old[key] !== prefs[key])) {
     for (const rec of bars) rec.reported = null;
     refresh();
   } else repaintSettings();

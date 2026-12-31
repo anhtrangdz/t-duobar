@@ -5,12 +5,12 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.1.1');
+  assert.equal(entry.version, '2.2.0');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
-  assert.equal(script, ['dial.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
+  assert.equal(script, ['dial.js','network.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
   assert.deepEqual(manifest, JSON.parse(read('manifest.json')));
-  assert.doesNotMatch(script, /cellularEntry|cellularBars|airplaneMode|imageForUpdate|fetch\(/);
+  assert.doesNotMatch(script, /cellularBars|airplaneMode|imageForUpdate|fetch\(/);
   assert.match(entry.author, /34306/);
   assert.match(entry.author, /Mr-P0tat00/);
 });
@@ -118,13 +118,19 @@ test('reserve measured VPN, privacy and SIM positions even with nested offsets',
   for (const v of [vpn,mic]) assert.equal(v.hidden,false);
   stockSIM(f);
 });
-test('no safe room falls back to system pin, Wi-Fi and cellular icons', () => {
+test('a crowded right side moves the dial to a safe gap without flashing stock icons', () => {
   const f = scene();
   f.host.addSubview_(new Node('STUIStatusBarVPNView',[223,0,145,20]));
   f.layout(); f.flush();
+  assert.equal(f.badge().hidden,false);
+  assert.ok(f.badge().rect[0]<100);
+  assert.equal(f.battery.hidden,true);
+  assert.equal(f.radio.hidden,true);
+  f.host.addSubview_(new Node('STUIStatusBarLocationView',[0,0,120,20]));
+  f.layout();
   assert.equal(f.badge().hidden,true);
-  assert.equal(f.battery.hidden,false);
-  assert.equal(f.radio.hidden,false);
+  assert.equal(f.battery.hidden,true);
+  assert.equal(f.radio.hidden,true);
   stockSIM(f);
 });
 test('battery, charging, low power and Wi-Fi strength changes do not allocate new paths', () => {
@@ -170,15 +176,17 @@ test('percentage can be disabled, including with Wi-Fi off', () => {
 });
 test('missing data never fabricates charge and never hides SIM, including on recovery', () => {
   const f = scene({data:{empty:true}});
-  assert.equal(f.badge(),undefined);
-  assert.equal(f.battery.hidden,false);
+  assert.equal(parts(f).label.label,'–');
+  assert.equal(parts(f).level.hidden,true);
+  assert.equal(f.battery.hidden,true);
   stockSIM(f);
   f.aggregate = true; f.tick();
   assert.equal(f.badge().hidden,false);
   for (const value of [NaN,-1,150,null]) {
     f.percent = value; f.tick();
-    assert.equal(f.battery.hidden,false);
-    assert.equal(f.badge().hidden,true);
+    assert.equal(f.battery.hidden,true);
+    assert.equal(f.badge().hidden,false);
+    assert.equal(parts(f).label.label, f.now < 20000 ? '85' : '–');
     stockSIM(f);
   }
   f.percent = 54; f.tick();
@@ -255,7 +263,7 @@ test('legacy overlay is retired and its indicators are not permanently hidden', 
 });
 test('disappearing host, missing layout API and drawing errors recover', () => {
   const f = scene({noHook:true,data:{broken:true}});
-  assert.equal(f.battery.hidden,false);
+  assert.equal(f.battery.hidden,true);
   assert.equal(f.signal.hidden,false);
   assert.match(f.log[0],/drawing unavailable/);
   f.broken = false;
@@ -316,7 +324,8 @@ test('the badge survives 300 changes in data and SIM width without duplicate lay
     assert.equal(f.badge(),badge);
     assert.equal(badge.layers.length,4);
     assert.equal(badge.items.length,2);
-    assert.equal(badge.hidden,f.percent===null);
+    assert.equal(badge.hidden,false);
+    assert.equal(f.battery.hidden,true);
     assert.equal(f.saved.length,3);
     assert.equal(f.queue.length,0);
     assert.ok(strokes.every((s,j) => s === badge.layers[j]));
@@ -400,7 +409,8 @@ test('an empty foreground followed by a late battery repairs itself without an I
   f.layout();
   f.queue.shift()();
   assert.equal(f.now,80);
-  assert.equal(f.badge(),undefined);
+  assert.equal(f.badge(),old);
+  assert.equal(old.hidden,false);
   const late = f.host.addSubview_(new Node('STUIStatusBarBatteryView',[343,4,25,12]));
   f.flush();
   assert.equal(f.now,320);
@@ -484,14 +494,18 @@ test('an attached visible bar survives repeated omissions during window discover
   assert.equal(home.battery.hidden,false);
 });
 
-test('short data gap reuses a measured value and a long gap restores the system battery', () => {
+test('short and long data gaps retain the dial without inventing a percentage', () => {
   const f = scene({data:{percent:64}}), home = screen(f,{data:false});
   f.fire(home.bar,'didMoveToWindow');
   assert.equal(home.badge().items[1].label,'64');
   f.now=3100;
   f.fire(home.bar,'setHidden:',false);
-  assert.equal(home.badge().hidden,true);
-  assert.equal(home.battery.hidden,false);
+  assert.equal(home.badge().items[1].label,'64');
+  f.now=16000;
+  f.fire(home.bar,'setHidden:',false);
+  assert.equal(home.badge().items[1].label,'–');
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.battery.hidden,true);
   home.bar.currentData=f.bar.currentData;
   f.percent=63;
   f.flush();
@@ -561,9 +575,9 @@ test('busy transition without icons is bounded and the normal refresh discovers 
   f.bars.push(home.bar);
   for (let n=0;n<100;n++) f.fire(home.bar,'layoutSubviews');
   assert.equal(f.queue.length,1);
-  assert.equal(home.host.reads,1);
+  assert.equal(home.host.reads,100);
   f.flush();
-  assert.equal(home.host.reads,4);
+  assert.equal(home.host.reads,103);
   home.host.addSubview_(home.battery);
   f.tick();
   assert.equal(home.battery.hidden,true);
@@ -585,4 +599,191 @@ test('transition logging is opt-in, names the reason and leaves out status text'
   f.fire(home.battery,'didMoveToWindow');
   assert.match(f.log.at(-1),/visible/);
   assert.doesNotMatch(f.log.join(' '),/9:41|85%/);
+});
+
+function nameLabel(f) { return f.host.items.find(n=>n.id===0x54444d33 && !n.hidden); }
+function withCarrier(prefs={}, name='🇻🇳') {
+  return scene({prefs,prepare(f) {
+    f.carrier=f.host.addSubview_(new Node('STUIStatusBarStringView',[25,3,23,14]));
+    f.carrier.label=name;
+  }});
+}
+function disjoint(a,b) { return a[0]+a[2] <= b[0] || b[0]+b[2] <= a[0]; }
+test('replaces the existing Vietnam flag, supports emoji and gives the original label back',()=>{
+  const f=withCarrier();
+  assert.equal(f.carrier.hidden,false);
+  f.prefs.carrierText='Tráng 🇻🇳'; f.change();
+  const v=nameLabel(f);
+  assert.equal(v.label,'Tráng 🇻🇳');
+  assert.equal(v.interactive,false);
+  assert.equal(f.carrier.hidden,true);
+  assert.equal(f.carrier.label,'🇻🇳');
+  f.prefs.carrierText='Viettel'; f.change();
+  assert.equal(nameLabel(f),v);
+  assert.equal(v.label,'Viettel');
+  f.prefs.carrierText=''; f.change();
+  assert.equal(nameLabel(f),undefined);
+  assert.equal(f.carrier.hidden,false);
+  f.prefs.carrierSide='Ẩn'; f.change();
+  assert.equal(f.carrier.hidden,true);
+  f.toggle(false);
+  assert.equal(f.carrier.hidden,false);
+  assert.equal(f.signal.hiddenWrites,undefined);
+  assert.equal(f.signal.writes,0);
+  assert.equal(f.simReads,true); // attempted to read the carrier name, no signal strength used
+});
+test('both ends can hold either item independently, including a long name and all hidden states',()=>{
+  const choices=['Gốc','Trái','Phải','Ẩn'];
+  const f=withCarrier({carrierText:'Nguyễn Quang Tráng 🇻🇳'});
+  for(const signalSide of choices) for(const carrierSide of choices) {
+    Object.assign(f.prefs,{signalSide,carrierSide});
+    f.change();
+    for(let i=0;i<5;i++) f.layout();
+    const label=nameLabel(f);
+    assert.equal(f.signal.hidden,signalSide==='Ẩn');
+    assert.equal(!!label,carrierSide!=='Ẩn');
+    if(signalSide==='Trái') assert.equal(f.signal.rect[0],6);
+    if(signalSide==='Phải') assert.ok(f.signal.rect[0]>270);
+    if(signalSide==='Gốc') assert.equal(f.signal.rect[0],289);
+    assert.equal(f.carrier.hidden,true);
+    const frames=[f.badge(),f.time,f.signal,label].filter(v=>v&&!v.hidden).map(v=>v.rect);
+    for(const [i,a] of frames.entries()) {
+      assert.ok(a[0]>=0 && a[0]+a[2]<=375 && a[1]>=0 && a[1]+a[3]<=20);
+      for(const b of frames.slice(i+1)) assert.ok(disjoint(a,b),JSON.stringify([a,b]));
+    }
+    if(label && carrierSide==='Phải') assert.ok(label.rect[0]>=270);
+    if(label && carrierSide==='Trái') assert.ok(label.rect[0]<105);
+    assert.equal(f.host.items.filter(v=>v.id===0x54444d33).length,1);
+    assert.equal(f.battery.hidden,true);
+  }
+  f.toggle(false);
+  assert.deepEqual(f.signal.rect,[289,4,17,12]);
+  assert.equal(f.signal.hidden,false);
+  assert.equal(f.carrier.hidden,false);
+});
+test('uses a real service name when available and releases a recycled SOS label',()=>{
+  const f=withCarrier({},'Viettel');
+  const raw=f.bar.currentData();
+  raw.cellularEntry=()=>Object.assign(new Node('Cell'),{string:()=> 'Viettel'});
+  f.prefs.carrierSide='Phải'; f.change();
+  assert.equal(f.carrier.hidden,true);
+  assert.equal(nameLabel(f).label,'Viettel');
+  f.carrier.label='SOS only'; f.layout();
+  assert.equal(f.carrier.hidden,false);
+  assert.equal(nameLabel(f),undefined);
+  for (const text of ['LTE','5G UC','SOS','No Service','9:41','VPN','4G','Không có dịch vụ','↑ 1 KB/s']) {
+    f.prefs.carrierMatch=text; f.prefs.carrierSide='Ẩn'; f.carrier.label=text; f.change();
+    assert.equal(f.carrier.hidden,false,text);
+  }
+  assert.equal(f.time.hiddenWrites,undefined);
+});
+test('iOS remains in charge of the same signal view, restoring the latest actual frame when disabled',()=>{
+  const f=scene({prefs:{signalSide:'Trái'}});
+  assert.equal(f.signal.rect[0],6);
+  assert.equal(f.signal.parent,f.host);
+  const n=f.signal.writes;
+  for(let i=0;i<100;i++) f.layout();
+  assert.equal(f.signal.writes,n);
+  f.signal.rect=[301,3,22,14];
+  f.layout();
+  assert.deepEqual(f.signal.rect,[6,3,22,14]);
+  f.prefs.signalSide='Phải'; f.change();
+  assert.ok(disjoint(f.signal.rect,f.badge().rect));
+  f.toggle(false);
+  assert.deepEqual(f.signal.rect,[301,3,22,14]);
+  assert.equal(f.signal.hiddenWrites,undefined);
+  assert.equal(f.simReads,undefined);
+});
+test('nested signal offsets use host coordinates and a clipped group keeps its original frame',()=>{
+  const f=scene();
+  const group=f.host.addSubview_(new Node('UIView',[280,1,60,18]));
+  group.addSubview_(f.signal); f.signal.rect=[10,3,17,12];
+  f.prefs.signalSide='Trái'; f.change();
+  assert.deepEqual(f.signal.convertRect_toView_(f.signal.bounds(),f.host),[6,4,17,12]);
+  group.clip=true; f.layout();
+  assert.deepEqual(f.signal.rect,[10,3,17,12]);
+  assert.equal(f.signal.hidden,false);
+  assert.equal(f.signal.parent,group);
+});
+test('network spacing and type size are live without scanning all windows or rebuilding paths',()=>{
+  const f=withCarrier({carrierText:'T',signalSide:'Trái',carrierSide:'Trái'});
+  const label=nameLabel(f);
+  for(let i=0;i<100;i++) {
+    Object.assign(f.prefs,{carrierSize:8+i%9,networkGap:2+i%11,networkInset:2+i%30,networkY:i%25-12});
+    f.change();
+    assert.equal(nameLabel(f),label);
+    assert.equal(label.font.size,f.prefs.carrierSize);
+    assert.equal(label.rect[0],f.signal.rect[0]+f.signal.rect[2]+f.prefs.networkGap);
+    assert.ok(label.rect[1]>=0 && label.rect[1]+label.rect[3]<=20);
+  }
+  assert.equal(f.count,1);
+  assert.equal(f.paths,3);
+  assert.equal(f.log.length,0);
+});
+test('stock icons cannot reappear between layouts, unrelated views and disabled tweaks stay untouched',()=>{
+  const f=scene();
+  const foreign=new Node(f.battery.name);
+  for(const v of [f.radio,f.battery,foreign]) {
+    f.fire(v,'setHidden:',false,()=>{v.hidden=false;});
+    assert.equal(v.hidden,v!==foreign);
+  }
+  f.toggle(false);
+  f.fire(f.battery,'setHidden:',false,()=>{f.battery.hidden=false;});
+  assert.equal(f.battery.hidden,false);
+});
+test('an outgoing foreground keeps stock hidden during a crossfade, even on consecutive synchronous layouts',()=>{
+  const f=scene();
+  f.bar.windowRef=new Node('UIWindow');
+  const old=f.host, badge=f.badge();
+  f.host=f.bar.addSubview_(new Node(old.name));
+  f.layout();
+  assert.equal(f.badge(),badge);
+  assert.equal(f.battery.hidden,true);
+  const incoming=f.host.addSubview_(new Node(f.battery.name,[341,4,25,12]));
+  f.layout();
+  assert.equal(incoming.hidden,true);
+  assert.equal(f.badge().hidden,false);
+  assert.equal(f.battery.hidden,true);
+  old.removeFromSuperview();
+  f.layout();
+  assert.equal(f.battery.hidden,false);
+  assert.equal(incoming.hidden,true);
+  f.toggle(false);
+  assert.equal(incoming.hidden,false);
+});
+
+test('a battery shown after being attached hidden is picked up before the next layout',()=>{
+  const f=scene();
+  f.bar.windowRef=new Node('UIWindow');
+  const battery=f.host.addSubview_(new Node(f.battery.name,[341,4,25,12]));
+  battery.hidden=true;
+  f.fire(battery,'setHidden:',false,()=>{battery.hidden=false;});
+  assert.equal(battery.hidden,true);
+  assert.equal(f.badge().hidden,false);
+  f.toggle(false);
+  assert.equal(battery.hidden,false);
+});
+
+test('two SIM views in a cellular group move without hiding service and privacy indicators',()=>{
+  const f=scene();
+  const group=f.host.addSubview_(new Node('STUIStatusBarCellularItemView',[272,0,60,20]));
+  group.addSubview_(f.signal);
+  f.signal.rect=[2,4,17,12];
+  const secondary=group.addSubview_(new Node('_UIStatusBarCellularSignalView',[21,4,17,12]));
+  const privacy=f.host.addSubview_(new Node('STUIStatusBarPrivacyIndicatorView',[6,5,9,9]));
+  Object.assign(f.prefs,{signalSide:'Trái',carrierText:'Tráng'});
+  f.change();
+  const frames=[f.signal,secondary,privacy,nameLabel(f)].map(v=>v.convertRect_toView_(v.bounds(),f.host));
+  for (const [i,frame] of frames.entries()) {
+    assert.ok(frame[0]>=0 && frame[0]+frame[2]<=105);
+    for(const other of frames.slice(i+1)) assert.ok(disjoint(frame,other));
+  }
+  assert.equal(privacy.hiddenWrites,undefined);
+  const plane=f.host.addSubview_(new Node('STUIStatusBarAirplaneModeView',[310,3,17,13]));
+  f.layout();
+  assert.equal(nameLabel(f),undefined);
+  assert.equal(plane.hiddenWrites,undefined);
+  f.toggle(false);
+  assert.deepEqual(f.signal.rect,[2,4,17,12]);
+  assert.deepEqual(secondary.rect,[21,4,17,12]);
 });

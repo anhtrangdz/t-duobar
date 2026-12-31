@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 const file = name => new URL(name, import.meta.url);
 const read = name => readFileSync(file(name), 'utf8').replaceAll('\r\n','\n');
 const { prefs, ...info } = JSON.parse(read('manifest.json'));
-const script = read('dial.js') + '\n' + read('tweak.js');
+const script = ['dial.js','network.js','tweak.js'].map(read).join('\n');
 new Script(script, {filename: 'tweak.js'});
 const encode = obj => JSON.stringify(obj, null, 2) + '\n';
 const bytes = encode({ ...info, prefs, script });

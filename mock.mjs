@@ -56,6 +56,9 @@ export class Node extends ObjectRef {
   setBackgroundColor_(ink) { this.fill = ink; }
   setUserInteractionEnabled_(on) { this.interactive = on; }
   setOpaque_(on) { this.opaque = on; }
+  setClipsToBounds_(on) { this.clip = on; }
+  clipsToBounds() { return !!this.clip; }
+  sizeThatFits_() { return [Array.from(this.label).length*this.font.size*0.6, this.font.size]; }
   setPath_(data) { this.path = data; }
   setLineWidth_(w) { this.strokeWidth = w; }
   setFillColor_(color) { this.fill = color; }
