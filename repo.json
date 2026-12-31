@@ -4,13 +4,13 @@
     {
       "id": "com.34306.duobar",
       "name": "T - DuoBar Tròn",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "author": "anhtrangdz · DuoBar by Huy Nguyễn (34306) · jinsb port by Mr. Potato (Mr-P0tat00)",
-      "description": "Vòng pin và Wi-Fi theo mẫu DuoBar 1.9.1, bỏ bốn chấm SIM trong vòng. Giữ nguyên vạch sóng di động của iOS. Tùy biến cho iPhone SE 3.",
+      "description": "Vòng pin và Wi-Fi, giữ sóng SIM gốc. Cập nhật lại khi về Home, mở hoặc đóng Trung tâm thông báo và khi iOS thay thanh trạng thái.",
       "section": "Status Bar",
       "only": "bar",
-      "file": "packages/com.34306.duobar-2.1.0.json",
-      "sha256": "b3e68ef3f3e18d77b15c73e49944f2413bdf46e8f1ab4f5d0ea757017a2ef1fa"
+      "file": "packages/com.34306.duobar-2.1.1.json",
+      "sha256": "fb1ab11a4f299fa5d2e8ed7f995a0018e72870596f9f66fcbf3bb024bbeccc49"
     }
   ]
 }

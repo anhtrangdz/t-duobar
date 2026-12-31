@@ -5,7 +5,7 @@ import { entry, Ink, Node, pkg, read, scene } from './mock.mjs';
 
 test('release, identity, attribution and packaged contents', () => {
   assert.equal(entry.id, 'com.34306.duobar');
-  assert.equal(entry.version, '2.1.0');
+  assert.equal(entry.version, '2.1.1');
   assert.equal(createHash('sha256').update(read(entry.file)).digest('hex'), entry.sha256);
   const {script, ...manifest} = pkg;
   assert.equal(script, ['dial.js','tweak.js'].map(n => read(n).toString().replaceAll('\r\n','\n')).join('\n'));
@@ -357,4 +357,232 @@ test('a preference drag never samples device data or replaces drawing paths', ()
   f.tick();
   assert.equal(samples,1);
   stockSIM(f);
+});
+
+// A Home / notification-center bar can exist alongside an application bar.
+// Model independent foreground trees and optional lag in battery delivery.
+function screen(f, {data = true, icons = true} = {}) {
+  const bar = new Node('STUIStatusBar');
+  bar.windowRef = new Node('UIWindow');
+  const host = bar.addSubview_(new Node('STUIStatusBarForegroundView'));
+  bar.foregroundView = () => host;
+  bar.currentData = data ? f.bar.currentData : () => null;
+  bar.currentAggregatedData = () => null;
+  const sim = host.addSubview_(new Node('STUIStatusBarCellularSignalView',[319,4,18,12]));
+  const battery = new Node('STUIStatusBarBatteryView',[342,4,26,12]);
+  if (icons) host.addSubview_(battery);
+  const badge = () => host.items.find(v => v.tag() === 0x54444d32);
+  return {bar,host,sim,battery,badge};
+}
+
+test('new Home bar is painted synchronously even if the timer never fires', () => {
+  const f = scene(), home = screen(f);
+  const original = f.badge();
+  let calls = 0;
+  const value = f.fire(home.bar, 'layoutSubviews', null, () => { calls++; return 42; });
+  assert.equal(calls,1);
+  assert.equal(value,42);
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.battery.hidden,true);
+  assert.equal(home.sim.hiddenWrites,undefined);
+  assert.equal(original.hidden,false);
+  assert.notEqual(original,home.badge());
+  assert.equal(f.queue.length,1);
+  f.toggle(false);
+  f.flush();
+  assert.equal(home.badge(),undefined);
+  assert.equal(home.battery.hidden,false);
+});
+
+test('an empty foreground followed by a late battery repairs itself without an Island tap', () => {
+  const f = scene(), old = f.badge();
+  f.host = f.bar.addSubview_(new Node('STUIStatusBarForegroundView'));
+  f.layout();
+  f.queue.shift()();
+  assert.equal(f.now,80);
+  assert.equal(f.badge(),undefined);
+  const late = f.host.addSubview_(new Node('STUIStatusBarBatteryView',[343,4,25,12]));
+  f.flush();
+  assert.equal(f.now,320);
+  assert.equal(f.badge(),old);
+  assert.equal(old.hidden,false);
+  assert.equal(late.hidden,true);
+  assert.equal(f.count,1);
+});
+
+test('a battery attached after the retry window immediately triggers only its own bar', () => {
+  const f = scene(), home = screen(f,{icons:false});
+  f.fire(home.bar,'didMoveToWindow');
+  f.flush();
+  assert.equal(f.now,920);
+  assert.equal(home.badge(),undefined);
+  home.host.addSubview_(home.battery);
+  f.fire(home.battery,'didMoveToWindow');
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.battery.hidden,true);
+  assert.equal(f.count,1);
+  assert.equal(f.badge().hidden,false);
+  f.flush();
+});
+
+test('Home appearance discovers both an existing bar and a replacement arriving after the callback', () => {
+  const f = scene(), home = screen(f);
+  f.fire(new Node('SBHomeScreenViewController'),'viewDidAppear:',true);
+  f.queue.shift()();
+  f.bars.push(home.bar);
+  f.flush();
+  assert.equal(f.now,320);
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.sim.hiddenWrites,undefined);
+  assert.equal(f.badge().hidden,false);
+});
+
+test('notification center down and up repeatedly never requires a second user action', () => {
+  const f = scene(), home = f.badge(), shade = screen(f);
+  const cover = new Node('CSCoverSheetViewController');
+  f.bar.windowRef = new Node('UIWindow');
+  f.bars.push(shade.bar);
+  for (let i = 0; i < 30; ++i) {
+    f.fire(cover,'viewDidAppear:',true);
+    assert.equal(shade.badge().hidden,false);
+    assert.equal(shade.battery.hidden,true);
+    assert.equal(shade.sim.hiddenWrites,undefined);
+    f.flush();
+    home.removeFromSuperview();
+    f.battery.hidden=false;
+    f.fire(cover,'viewDidDisappear:',true);
+    assert.equal(f.badge(),home);
+    assert.equal(f.badge().hidden,false);
+    assert.equal(f.battery.hidden,true);
+    assert.equal(shade.host.items.filter(v => v.tag()===home.tag()).length,1);
+    f.flush();
+    stockSIM(f);
+  }
+  assert.equal(f.saved.length,5);
+  f.toggle(false);
+  assert.equal(shade.badge(),undefined);
+  assert.equal(shade.battery.hidden,false);
+  assert.equal(f.battery.hidden,false);
+});
+
+test('an attached visible bar survives repeated omissions during window discovery', () => {
+  const f = scene(), home = screen(f);
+  f.fire(home.bar,'didMoveToWindow');
+  const badge = home.badge();
+  for (let i=0; i<3; ++i) {
+    f.tick();
+    assert.equal(home.badge(),badge);
+    assert.equal(home.battery.hidden,true);
+  }
+  f.bars.push(home.bar);
+  f.tick();
+  assert.equal(home.badge(),badge);
+  home.bar.windowRef = null;
+  f.bars.pop();
+  f.tick();
+  assert.equal(home.badge(),undefined);
+  assert.equal(home.battery.hidden,false);
+});
+
+test('short data gap reuses a measured value and a long gap restores the system battery', () => {
+  const f = scene({data:{percent:64}}), home = screen(f,{data:false});
+  f.fire(home.bar,'didMoveToWindow');
+  assert.equal(home.badge().items[1].label,'64');
+  f.now=3100;
+  f.fire(home.bar,'setHidden:',false);
+  assert.equal(home.badge().hidden,true);
+  assert.equal(home.battery.hidden,false);
+  home.bar.currentData=f.bar.currentData;
+  f.percent=63;
+  f.flush();
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.badge().items[1].label,'63');
+  assert.equal(home.sim.hiddenWrites,undefined);
+});
+
+test('no primary battery value uses valid aggregate data, and a zero battery frame is not fatal', () => {
+  const f=scene(), home=screen(f,{data:false});
+  home.bar.currentAggregatedData = f.bar.currentData;
+  home.battery.rect=[0,0,0,0];
+  f.now=10000;
+  f.fire(home.bar,'didMoveToWindow');
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.badge().items[1].label,'85');
+  assert.equal(home.badge().rect[1],0.5);
+  assert.equal(home.sim.hiddenWrites,undefined);
+});
+
+test('a newly visible bar repairs z-order, reset frame and visibility in the layout callback', () => {
+  const f=scene(), badge=f.badge();
+  badge.rect=[0,0,0,0];
+  badge.hidden=true;
+  f.host.addSubview_(new Node('UIView'));
+  f.battery.hidden=false;
+  f.fire(f.bar,'setHidden:',false);
+  assert.equal(f.host.items.at(-1),badge);
+  assert.equal(badge.hidden,false);
+  assert.deepEqual(badge.rect,[350,0.5,19,19]);
+  assert.equal(f.battery.hidden,true);
+  stockSIM(f);
+});
+
+test('lost layout timer does not block discovery or resurrect a detached bar', () => {
+  const f = scene(), home = screen(f);
+  f.layout();
+  f.bars.splice(0,1,home.bar);
+  assert.equal(f.interval,5);
+  f.tick();
+  assert.equal(home.badge().hidden,false);
+  assert.equal(f.badge(),undefined);
+  f.flush();
+  assert.equal(f.badge(),undefined);
+  assert.equal(f.battery.hidden,false);
+  assert.equal(home.sim.hiddenWrites,undefined);
+});
+
+test('zero-sized foreground uses the measured status bar and moves back without duplicating the badge', () => {
+  const f=scene(), badge=f.badge();
+  f.host.rect=[0,0,0,0];
+  f.layout();
+  assert.equal(badge.superview(),f.bar);
+  assert.equal(badge.hidden,false);
+  assert.equal(f.battery.hidden,true);
+  f.host.rect=[0,0,375,20];
+  f.layout();
+  assert.equal(f.badge(),badge);
+  assert.equal(f.bar.items.length,1);
+  assert.equal(f.host.items.filter(v => v.tag()===badge.tag()).length,1);
+  f.flush();
+  stockSIM(f);
+});
+
+test('busy transition without icons is bounded and the normal refresh discovers late content', () => {
+  const f=scene(), home=screen(f,{icons:false});
+  f.bars.push(home.bar);
+  for (let n=0;n<100;n++) f.fire(home.bar,'layoutSubviews');
+  assert.equal(f.queue.length,1);
+  assert.equal(home.host.reads,1);
+  f.flush();
+  assert.equal(home.host.reads,4);
+  home.host.addSubview_(home.battery);
+  f.tick();
+  assert.equal(home.battery.hidden,true);
+  assert.equal(home.badge().hidden,false);
+  assert.equal(home.sim.hiddenWrites,undefined);
+  assert.equal(f.queue.length,0);
+});
+
+test('transition logging is opt-in, names the reason and leaves out status text', () => {
+  const f=scene();
+  const home=screen(f,{icons:false});
+  f.fire(home.bar,'layoutSubviews');
+  f.flush();
+  assert.deepEqual(f.log,[]);
+  f.prefs.diagnostics=true;
+  f.change();
+  assert.match(f.log.join(' '),/waiting-icons/);
+  home.host.addSubview_(home.battery);
+  f.fire(home.battery,'didMoveToWindow');
+  assert.match(f.log.at(-1),/visible/);
+  assert.doesNotMatch(f.log.join(' '),/9:41|85%/);
 });

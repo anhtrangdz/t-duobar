@@ -1,10 +1,10 @@
-// T - DuoBar Tròn 2.1.0 for jinsb. Circular SE 3 layout by anhtrangdz.
+// T - DuoBar Tròn 2.1.1 for jinsb. Circular SE 3 layout by anhtrangdz.
 // DuoBar by Huy Nguyễn (34306). Original jinsb port by Mr. Potato (Mr-P0tat00).
 const Paint = cls("UIColor"), View = cls("UIView");
 const none = Paint.clearColor(), white = Paint.whiteColor(), black = Paint.blackColor();
 const mark = 0x54444d32, legacy = 0x44554f;
 const bars = [];
-let running = true, busy = false, lastError = "", pending = null, ticks = 0;
+let running = true, busy = false, lastError = "", pending = null, latest = null;
 const bound = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const snap = x => Math.round(x * 2) / 2;
 const equal = (a, b) => a === b || !!(a && b && a.isEqual_(b));
@@ -24,7 +24,7 @@ function number(key, initial, min, max) {
 function settings() {
   return { scale: number("scale", 100, 80, 140) / 100, margin: number("inset", 6, 2, 60),
     y: number("offsetY", 0, -20, 20), digits: pref("showPercent") !== false,
-    color: pref("colorMode") || "Adaptive" };
+    color: pref("colorMode") || "Adaptive", debug: !!pref("diagnostics") };
 }
 let prefs = settings();
 
@@ -33,19 +33,33 @@ let prefs = settings();
 function sample(bar) {
   const data = read(bar, "currentData");
   let battery = read(data, "mainBatteryEntry"), wifi = read(data, "wifiEntry");
-  if (!battery) {
+  let value = read(battery, "capacity");
+  const valid = n => Number.isFinite(n) && n >= 0 && n <= 100;
+  if (!valid(value)) {
     const aggregate = read(bar, "currentAggregatedData");
-    battery = battery || read(aggregate, "mainBatteryEntry");
-    if (!data) wifi = read(aggregate, "wifiEntry");
+    const other = read(aggregate, "mainBatteryEntry");
+    const second = read(other, "capacity");
+    if (valid(second)) {
+      battery = other;
+      value = second;
+      wifi = wifi || read(aggregate, "wifiEntry");
+    }
   }
-  const value = read(battery, "capacity");
-  if (!Number.isFinite(value) || value < 0 || value > 100) return null;
+  // A replacement bar may attach before it has a data object. Only bridge
+  // this short handoff with an actual recent reading. Never extend its age.
+  const now = Date.now();
+  if (!valid(value)) {
+    if (!battery && latest && now >= latest.at && now-latest.at < 3000) return latest.data;
+    return null;
+  }
   const state = read(battery, "state");
   const signal = read(wifi, "isEnabled") ? read(wifi, "displayValue") : null;
   const power = read(cls("NSProcessInfo"), "processInfo");
-  return { pct: Math.round(value), plugged: state === 1 || state === 2,
+  const result = { pct: Math.round(value), plugged: state === 1 || state === 2,
     saving: !!read(power, "isLowPowerModeEnabled"),
     wifi: Number.isFinite(signal) && signal >= 0 ? bound(Math.round(signal), 0, 2) : -1 };
+  latest = { at: now, data: result };
+  return result;
 }
 
 // All measurements are in status-bar points. Reserve room for unrelated
@@ -190,10 +204,12 @@ function identify(name, v) {
 function inspect(rec) {
   const { host, owned } = rec;
   const bounds = host.bounds(), hits = [], blocks = [];
-  let color, labelColor, anchor, remaining = 150;
+  let color, labelColor, anchor, alternate, remaining = 150, front = false;
   function visit(parent, depth) {
     if (depth > 12) throw Error("Status subtree is too deep");
-    for (const v of parent.subviews() || []) {
+    const children = parent.subviews() || [];
+    if (!depth && rec.ui) front = equal(children[children.length-1], rec.ui.root);
+    for (const v of children) {
       if (--remaining < 0) throw Error("Status subtree is too large");
       const tag = v.tag();
       if (tag === mark || tag === legacy) {
@@ -213,9 +229,10 @@ function inspect(rec) {
       }
       if (kind) {
         hits.push(v);
-        if (kind === "battery") {
-          const screen = v.convertRect_toView_(v.bounds(), host);
-          if (screen[2] > 4 && screen[3] > 3 && (!anchor || screen[2] > anchor[2])) anchor = screen;
+        const screen = v.convertRect_toView_(v.bounds(), host);
+        if (screen.every(Number.isFinite) && screen[2] > 4 && screen[3] > 3) {
+          if (kind === "battery" && (!anchor || screen[2] > anchor[2])) anchor = screen;
+          else if (!alternate) alternate = screen;
         }
         continue;
       }
@@ -232,7 +249,7 @@ function inspect(rec) {
   }
   visit(host, 0);
   blocks.sort((a,b) => a[0]-b[0]);
-  return { bounds, hits, blocks, anchor, tint: color || labelColor || white };
+  return { bounds, hits, blocks, front, anchor:anchor || alternate, tint:color || labelColor || white };
 }
 
 function restore(rec, detach) {
@@ -244,6 +261,8 @@ function restore(rec, detach) {
   }
   for (const v of rec.owned) { try { v.setHidden_(false); } catch (_) {} }
   rec.owned = [];
+  rec.ready = false;
+  rec.info = null;
 }
 function replace(rec, targets) {
   for (const v of rec.owned) if (!contains(targets, v)) v.setHidden_(false);
@@ -259,44 +278,69 @@ function replace(rec, targets) {
     if (!v.isHidden()) v.setHidden_(true);
   }
 }
-function render(rec, scan, edit) {
+function render(rec, edit) {
   // A slider drag does not need another round trip for battery/network data.
   const data = edit ? rec.data : sample(rec.bar);
-  if (!rec.info || !!rec.data !== !!data ||
-      (data && rec.data && (data.wifi >= 0) !== (rec.data.wifi >= 0))) scan = true;
+  const scan = !edit || !rec.info;
   if (scan) {
     rec.info = inspect(rec);
     rec.registered = rec.registered.filter(v => contains(rec.info.hits, v));
   }
   rec.data = data;
   const info = rec.info;
-  const box = data && info.anchor && layout(info.bounds, info.anchor[1] + info.anchor[3]/2, info.blocks, prefs);
+  const center = info.anchor ? info.anchor[1] + info.anchor[3]/2 : info.bounds[1] + info.bounds[3]/2;
+  const box = data && info.hits.length && layout(info.bounds, center, info.blocks, prefs);
   if (!box) {
+    rec.reason = !data ? "waiting-data" : !info.hits.length ? "waiting-icons" : "waiting-space";
     if (rec.ui && !rec.ui.root.isHidden()) rec.ui.root.setHidden_(true);
     if (rec.owned.length) replace(rec, []);
-    return;
+    return false;
   }
   const ui = rec.ui || (rec.ui = createBadge());
-  paint(ui, box, data, info.tint);
-  if (!equal(ui.root.superview(), rec.host)) rec.host.addSubview_(ui.root);
-  if (scan || !rec.owned.length) replace(rec, info.hits);
-  else if (!edit) for (const v of rec.owned) {
-    if (!v.isHidden()) v.setHidden_(true);
+  const attached = equal(ui.root.superview(), rec.host);
+  // UIKit can reset a child frame or put a new foreground group above it.
+  // Recheck on layout even when our own cached frame hasn't changed.
+  if (scan && attached) {
+    const frame = read(ui.root, "frame");
+    if (Array.isArray(frame) && frame.some((n,i) => Math.abs(n - box[i]) > 0.24))
+      ui.location = null;
   }
+  paint(ui, box, data, info.tint);
+  if (!attached) rec.host.addSubview_(ui.root);
+  else if (scan && !info.front && rec.host.respondsToSelector_("bringSubviewToFront:"))
+    rec.host.bringSubviewToFront_(ui.root);
+  if (scan || !rec.owned.length) replace(rec, info.hits);
   if (ui.root.isHidden()) ui.root.setHidden_(false);
+  rec.reason = info.anchor ? "visible" : "visible-centered";
+  return true;
 }
-function update(rec, scan, edit = false) {
-  try { render(rec, scan, edit); }
+function update(rec, edit = false) {
+  try {
+    rec.ready = render(rec, edit);
+    if (prefs.debug && rec.reported !== rec.reason) {
+      log("[DuoBar Tròn] " + rec.reason + " " + rec.info.bounds.slice(2).join("x"));
+      rec.reported = rec.reason;
+    }
+  }
   catch (error) {
     restore(rec, false);
-    rec.info = null;
     const msg = String(error).slice(0, 120);
     if (msg !== lastError) log("[DuoBar Tròn] " + msg);
     lastError = msg;
   }
 }
-function syncBar(bar) {
-  const host = read(bar, "foregroundView") || bar;
+function foreground(bar) {
+  const host = read(bar, "foregroundView");
+  if (!host) return bar;
+  const rect = host.bounds();
+  // During a status-bar swap the foreground can be a zero-sized wrapper.
+  if (rect[2] < 40 || rect[3] < 16) {
+    const outer = bar.bounds();
+    if (outer[2] >= 40 && outer[3] >= 16) return bar;
+  }
+  return host;
+}
+function syncBar(bar, host = foreground(bar)) {
   let rec = bars.find(item => equal(item.bar, bar));
   if (!rec) {
     rec = { bar, host, owned: [], registered: [] };
@@ -305,58 +349,154 @@ function syncBar(bar) {
     restore(rec, true);
     rec.registered = [];
     rec.host = host;
+    rec.reported = null;
   }
-  update(rec, true);
+  rec.scanAt = Date.now();
+  update(rec);
 }
 function refresh() {
   if (busy) return;
   busy = true;
   try {
-    const live = running ? views("STUIStatusBar") : [];
+    const live = running ? (views("STUIStatusBar") || []) : [];
     for (let i = bars.length - 1; i >= 0; --i) {
       if (!contains(live, bars[i].bar)) {
+        // Discovery can lag behind the layout callback for a visible window.
+        // Keep repairing that exact bar until UIKit actually detaches it.
+        const bar = bars[i].bar;
+        const win = running && read(bar,"window");
+        if (win && !read(win,"isHidden") && !read(bar,"isHidden")) {
+          try { syncBar(bar); } catch (_) {}
+          continue;
+        }
         restore(bars[i], true);
         bars.splice(i, 1);
       }
     }
-    for (const bar of live) syncBar(bar);
+    for (const bar of live) {
+      try { syncBar(bar); }
+      catch (error) { if (prefs.debug) log("[DuoBar Tròn] refresh " + String(error).slice(0,80)); }
+    }
+  } catch (error) {
+    if (prefs.debug) log("[DuoBar Tròn] discovery " + String(error).slice(0,80));
   } finally { busy = false; }
 }
-function repaint(edit = false) {
+function repaintSettings() {
   if (!running || busy) return;
   busy = true;
-  try { for (const rec of bars) update(rec, false, edit); }
+  try { for (const rec of bars) update(rec, true); }
   finally { busy = false; }
 }
-function schedule(bar) {
+// Apply on the first layout, like DuoBar 1.9.1. A delayed job only confirms
+// the result, so delaying a timer cannot prevent the incoming bar from drawing.
+function syncNow(bar, host) {
   if (busy || !running) return;
+  busy = true;
+  try { syncBar(bar, host); }
+  finally { busy = false; }
+}
+
+function checkLater(bar, discover) {
   if (pending) {
-    if (!contains(pending, bar)) pending.push(bar);
+    if (bar && !contains(pending.changed, bar)) pending.changed.push(bar);
+    if (discover) pending.discover = true;
     return;
   }
-  const batch = [bar];
+  const batch = { changed: bar ? [bar] : [], discover };
   pending = batch;
-  after(0.025, () => {
+  const delays = [0.08, 0.24, 0.60];
+  function settle() {
     if (pending !== batch || !running) return;
-    pending = null;
-    busy = true;
-    try { for (const item of batch) syncBar(item); }
-    finally { busy = false; }
-  });
+    if (batch.discover) refresh();
+    else for (const v of batch.changed) {
+      try { syncNow(v); } catch (_) { batch.discover = true; }
+    }
+    const missing = !bars.length || bars.some(r => !r.ready &&
+      (batch.discover || contains(batch.changed, r.bar)));
+    if (delays.length && (missing || (batch.discover && delays.length === 2))) {
+      after(delays.shift(), settle);
+    } else pending = null;
+  }
+  after(delays.shift(), settle);
 }
-let observes = false;
-try {
-  observes = hook("STUIStatusBar", "layoutSubviews", (bar, original) => {
-    const result = original();
-    schedule(bar);
-    return result;
-  }) !== false;
-} catch (_) {}
-onPrefs(() => { prefs = settings(); repaint(true); });
-onSwitch(on => { running = !!on; pending = null; refresh(); });
-every(4, () => {
-  if (!running || pending || busy) return;
-  if (!observes || !bars.length || ++ticks % 5 === 0) refresh();
-  else repaint();
+
+function changed(bar, force) {
+  if (busy || !running) return;
+  const rec = bars.find(r => equal(r.bar, bar));
+  const host = foreground(bar);
+  const first = !pending || !contains(pending.changed, bar);
+  const changedHost = !rec || !equal(host, rec.host);
+  const removed = rec && rec.ready && (rec.ui.root.isHidden() ||
+    !equal(rec.ui.root.superview(), host));
+  if (force || first || changedHost || removed || Date.now()-rec.scanAt >= (rec.ready ? 100 : 40))
+    syncNow(bar, host);
+  checkLater(bar, false);
+}
+
+function transition() {
+  if (!running || busy) return;
+  if (prefs.debug) log("[DuoBar Tròn] screen change");
+  refresh();
+  checkLater(null, true);
+}
+
+// Only observe status-bar views and screen lifecycle events. No dependency
+// on the Island, gestures, the media player or a particular foreground app.
+function watch(type, selector, notify) {
+  try {
+    if (!cls(type)) return;
+    hook(type, selector, (view, original, arg) => {
+      const result = original();
+      if (running && !busy) {
+        try { notify(view, arg); }
+        catch (_) { checkLater(null, true); }
+      }
+      return result;
+    });
+  } catch (_) { /* optional class or selector on this OS */ }
+}
+watch("STUIStatusBar", "layoutSubviews", bar => changed(bar, false));
+watch("STUIStatusBar", "didMoveToWindow", bar => {
+  if (read(bar,"window")) changed(bar, true);
+});
+watch("STUIStatusBar", "setHidden:", (bar, hidden) => {
+  if (!hidden) changed(bar, true);
+});
+function glyphAttached(view) {
+  if (!read(view, "window")) return;
+  let parent = read(view, "superview");
+  for (let i = 0; parent && i < 12; ++i) {
+    if (className(parent) === "STUIStatusBar") {
+      changed(parent, true);
+      return;
+    }
+    parent = read(parent, "superview");
+  }
+}
+for (const name of ["STUIStatusBarBatteryView", "STUIStatusBarWifiSignalView"])
+  watch(name, "didMoveToWindow", glyphAttached);
+watch("SBHomeScreenViewController", "viewDidAppear:", transition);
+for (const selector of ["viewDidAppear:", "viewDidDisappear:"])
+  watch("CSCoverSheetViewController", selector, transition);
+
+onPrefs(() => {
+  const old = prefs;
+  prefs = settings();
+  if (prefs.debug && !old.debug) {
+    for (const rec of bars) rec.reported = null;
+    refresh();
+  } else repaintSettings();
+});
+onSwitch(on => {
+  running = !!on;
+  pending = latest = null;
+  refresh();
+});
+// Refresh even if a previously scheduled callback did not run. A missing
+// anchor must never get stuck in cached geometry for the next 20 seconds.
+every(5, () => {
+  if (!running || busy) return;
+  pending = null;
+  refresh();
 });
 refresh();

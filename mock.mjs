@@ -24,6 +24,13 @@ export class Node extends ObjectRef {
   }
   class() { return { description: () => this.name }; }
   superview() { return this.parent || null; }
+  window() { return this.windowRef || this.parent?.window() || null; }
+  frame() { return this.rect.slice(); }
+  bringSubviewToFront_(v) {
+    if (!this.items.includes(v)) throw Error('not attached');
+    this.items = this.items.filter(item => item !== v);
+    this.items.push(v);
+  }
   subviews() { this.reads++; return this.items.slice(); }
   alpha() { return 1; }
   bounds() { return [0,0,this.rect[2],this.rect[3]]; }
@@ -65,13 +72,15 @@ export class Node extends ObjectRef {
   setMinimumScaleFactor_(value) { this.minScale = value; }
 }
 export function scene(conf = {}) {
-  const f = { bars: [], queue: [], saved: [], log: [], count: 0, paths: 0, prefs: {...defaults,...conf.prefs},
+  const f = { bars: [], queue: [], saved: [], log: [], count: 0, paths: 0, now:0, hooks:new Map(), prefs: {...defaults,...conf.prefs},
     percent: 85, state: 0, wifi: 2, power: false, ...conf.data };
   const white = new Ink(1,1,1), black = new Ink(0,0,0);
   const process = new ObjectRef();
   process.isLowPowerModeEnabled = () => f.power;
   const alloc = name => ({ alloc: () => ({ initWithFrame_: frame => new Node(name, Array.from(frame)) }) });
   const api = {
+    STUIStatusBar: {}, STUIStatusBarBatteryView: {}, STUIStatusBarWifiSignalView: {},
+    SBHomeScreenViewController: {}, CSCoverSheetViewController: {},
     UIView: alloc('UIView'), UILabel: alloc('UILabel'),
     UIFont: {systemFontOfSize_weight_: (size, weight) => ({size, weight})},
     UIColor: { clearColor: () => new Ink(0,0,0,0), whiteColor: () => white, blackColor: () => black,
@@ -102,19 +111,31 @@ export function scene(conf = {}) {
   f.bar.currentData = () => f.empty ? null : data;
   f.bar.currentAggregatedData = () => f.aggregate ? data : null;
   f.badge = () => f.host.items.find(item => item.id === 0x54444d32);
-  f.flush = () => { while (f.queue.length) f.queue.shift()(); };
+  f.flush = () => {
+    let steps = 0;
+    while (f.queue.length) {
+      if (++steps > 10) throw Error('unbounded timer loop');
+      f.queue.shift()();
+    }
+  };
+  f.fire = (view,selector,arg,original = () => 17) =>
+    f.hooks.get(view.name+':'+selector)(view, original, arg);
   conf.prepare?.(f);
   f.context = {
+    Date: {now: () => f.now},
     cls: name => api[name], pref: key => f.prefs[key], log: line => f.log.push(line),
     views: name => { f.count++; return f.bars.filter(b => b.name === name); },
     hook: (type, selector, callback) => {
       if (conf.noHook) return false;
-      f.layout = () => callback(f.bar, () => 17);
+      f.hooks.set(type+':'+selector, callback);
+      if (type === 'STUIStatusBar' && selector === 'layoutSubviews')
+        f.layout = () => callback(f.bar, () => 17);
       return true;
     },
     onPrefs: cb => { f.change = cb; }, onSwitch: cb => { f.toggle = cb; },
     whenGone: (node, method, value) => f.saved.push(() => node.setHidden_(value)),
-    after: (dt, cb) => f.queue.push(cb), every: (dt, cb) => { f.tick = cb; }
+    after: (dt, cb) => f.queue.push(() => { f.now += dt*1000; cb(); }),
+    every: (dt, cb) => { f.interval = dt; f.tick = () => { f.now += dt*1000; cb(); }; }
   };
   runInNewContext(pkg.script, f.context, {timeout: 1000});
   return f;
